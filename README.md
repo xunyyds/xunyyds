@@ -23,11 +23,13 @@
   <br />
   <br />
 
-  <!-- 活跃度统计：只有右上角的「更多」按钮可以点，跳到完整统计页 -->
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/xunyyds/xunyyds/snake/stats-dark.svg" />
-    <img src="https://raw.githubusercontent.com/xunyyds/xunyyds/snake/stats.svg" alt="活跃度统计卡片：今日、本周与近一年的提交、PR、Issue 与评审数量" />
-  </picture>
+  <!-- 活跃度统计：整卡可点，跳到完整统计页（GitHub 会把 SVG 当图片渲染，卡片内的 <a> 不生效，所以链接必须放在 README 这一层） -->
+  <a href="https://github.com/xunyyds/xunyyds/blob/main/stats.md">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/xunyyds/xunyyds/snake/stats-dark.svg" />
+      <img src="https://raw.githubusercontent.com/xunyyds/xunyyds/snake/stats.svg" alt="活跃度统计卡片：今日、本周与近一年的提交、PR、Issue 与评审数量，点击查看完整统计" />
+    </picture>
+  </a>
 
   <br />
   <br />

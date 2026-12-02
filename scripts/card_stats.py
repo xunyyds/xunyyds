@@ -42,26 +42,23 @@ MORE_LABEL = "更多"
 MORE_BTN_X = W - 24 - 78                           # 胶囊左缘 778
 MORE_CX = MORE_BTN_X + 39                          # 胶囊中心 817
 MORE_TEXT_W = theme.text_width(MORE_LABEL, 11.5)   # 「更多」宽度 ≈23
-ARROW_SPAN = 12.3                                  # 箭头主干水平跨度
-ARROW_RISE = 5.4                                   # 主干从水平段到笔尖的抬升量
-ARROW_HEAD = 4.9                                   # 笔头两撇的长度
+ARROW_SPAN = 8.0                                   # 尖括号宽度
+ARROW_RISE = 5.2                                   # 尖括号上下半高
 ARROW_STROKE = 1.6
-ARROW_CAP = ARROW_STROKE / 2                       # 圆头线帽在笔端外多出的半径
-MORE_GAP = 5.0                                     # 文本与箭头的间距
+ARROW_CAP = ARROW_STROKE / 2
+MORE_GAP = 5.0
 MORE_TEXT_X = MORE_CX - (MORE_TEXT_W + MORE_GAP + ARROW_SPAN + 2 * ARROW_CAP) / 2
 ARROW_START_X = MORE_TEXT_X + MORE_TEXT_W + MORE_GAP + ARROW_CAP
 ARROW_TIP_X = ARROW_START_X + ARROW_SPAN
-ARROW_TIP_Y = 30.4 - ARROW_RISE
-# 主干：水平段 → 拐角 → 斜向右上到笔尖
-ARROW_SHAFT_D = "M%.1f 30.4L%.1f 30.4L%.1f %.1f" % (
-    ARROW_START_X, ARROW_START_X + 5.2, ARROW_TIP_X, ARROW_TIP_Y
+ARROW_CY = 30.4
+# 一个绘制的右尖括号「>」：上半笔 + 下半笔，在右侧尖端交汇
+ARROW_SHAFT_D = "M%.1f %.1fL%.1f %.1f" % (
+    ARROW_START_X, ARROW_CY - ARROW_RISE,
+    ARROW_TIP_X, ARROW_CY,
 )
-# 笔头两撇：笔尖处一横（向左收）一竖（向下落），与主干交汇成箭头
-ARROW_HEAD_D = "M%.1f %.1fL%.1f %.1fM%.1f %.1fL%.1f %.1f" % (
-    ARROW_TIP_X - ARROW_HEAD, ARROW_TIP_Y,
-    ARROW_TIP_X, ARROW_TIP_Y,
-    ARROW_TIP_X, ARROW_TIP_Y,
-    ARROW_TIP_X, ARROW_TIP_Y + ARROW_HEAD,
+ARROW_HEAD_D = "M%.1f %.1fL%.1f %.1f" % (
+    ARROW_TIP_X, ARROW_CY,
+    ARROW_START_X, ARROW_CY + ARROW_RISE,
 )
 
 

@@ -119,7 +119,9 @@ def sample_snake_body():
         t = i / float(KEYS) * G.PLAY_SECONDS
         progress, head, _, eaten = G.snake_state(t)
         idx = int(progress) % len(G.TRACK)
-        cells = [G.TRACK[(idx - k) % len(G.TRACK)] for k in range(BODY - 1, -1, -1)]
+        # 用 max 钳制，不回绕到轨道末尾——否则蛇头在行首时身体会连到行末，
+        # 画出一条横贯全屏的斜线。
+        cells = [G.TRACK[max(idx - k, 0)] for k in range(BODY - 1, -1, -1)]
         pts = [cell_px(*c) for c in cells]
         paths.append("M" + " L".join("%.1f %.1f" % p for p in pts))
     # 颁奖阶段：身体缩到 1 号台后方，别横在台面上
@@ -341,8 +343,6 @@ def _doc(t, css, body, legend, data, levels, esc):
         '<line x1="%d" y1="188" x2="%d" y2="188" stroke="%s"/>'
         % (PAD_X, WIDTH - PAD_X, t["divider"]),
         legend,
-        '<text x="%d" y="220" class="legend" text-anchor="end">贪吃蛇吃格子 · 糖豆鬼抓人</text>'
-        % (WIDTH - PAD_X),
         "</svg>",
     ]) + "\n"
 

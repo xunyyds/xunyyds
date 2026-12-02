@@ -1,52 +1,102 @@
-name: Snake 7-Color Random On Load
+name: 统计与动画更新
+
+# 每小时更新一次：图片发布到 snake 分支，统计文档回写到 main。
+#
+# 关于「整点」：GitHub 的 schedule 只是把任务排进队列，整点是最拥堵的时段，
+# 实际启动常延迟几分钟；运气不好时某个整点的 tick 会直接被丢掉且不补跑。
+# 所以这里排两个点：0 分是正点，23 分是兜底 —— 正点被丢掉时，23 分的这一趟会补上，
+# 保证每小时至少有一次成功更新。两次都跑成也没关系，任务本身是幂等的。
 on:
+  schedule:
+    - cron: '0 * * * *'
+    - cron: '23 * * * *'
   workflow_dispatch:
   repository_dispatch:
-    types:
-      - stats-refresh
+    types: [stats-refresh]
   push:
     branches:
       - main
+    # 只认这几类路径。stats.md 不在白名单里，所以「提交 stats.md 回 main」不会再触发自己。
     paths:
-      - scripts/**
-      - .github/workflows/snake.yml
+      - 'scripts/**'
+      - '.github/workflows/**'
+      - 'README.md'
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
+# 同一组任务串行执行：上一次没跑完就排队等待，不打断正在进行的发布。
 concurrency:
-  group: snake-stats
+  group: profile-assets
   cancel-in-progress: false
+
+# 推 snake 分支和提交 stats.md 都需要写权限。
+permissions:
+  contents: write
 
 jobs:
   build:
+    name: 生成并发布
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: Platane/snk/svg-only@v3
+      - name: 检出 main
+        uses: actions/checkout@v5
         with:
-          github_user_name: xunyyds
-          outputs: |
-            dist/snake.svg?color_snake=ff0000&palette=github
-            dist/snake-dark.svg?color_snake=ff0000&palette=github-dark
+          # 提交 stats.md 前要 git pull --rebase，浅克隆容易出问题，直接取全量历史（仓库很小）。
+          fetch-depth: 0
 
-      - name: Add per-visit random color (7-color)
-        run: |
-          python3 scripts/snake_color.py dist/snake.svg dist/snake-dark.svg
+      - name: 安装 Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
-      - name: Render activity stats
+      - name: 生成 SVG 与 stats.md
+        # 放在步骤级 env：只有这个脚本需要 token，发布 action 不继承。
+        # 表达式里的 || 取第一个非空值，STATS_TOKEN 没配置时自动回退到仓库自带的 GITHUB_TOKEN。
         env:
           STATS_USER: xunyyds
-          STATS_TOKEN: ${{ secrets.STATS_TOKEN }}
-        run: |
-          python3 scripts/render_stats.py --out dist
+          STATS_TOKEN: ${{ secrets.STATS_TOKEN || secrets.GITHUB_TOKEN }}
+        # 采集失败时脚本会直接退出（不使用旧数据冒充新数据），这一步红掉后，
+        # 下面的发布会整步跳过，snake 分支与 stats.md 保持上一次成功的结果。
+        run: python scripts/build.py
 
-      - name: Deploy to snake branch
+      - name: 只挑出要发布的 SVG
+        # build/ 里还有 data.json 等中间产物，别一起灌进 snake 分支。
+        run: |
+          mkdir -p build/site
+          cp build/scene.svg build/scene-dark.svg build/stats.svg build/stats-dark.svg \
+             build/langs.svg build/langs-dark.svg build/site/
+          ls -l build/site
+
+      - name: 发布 SVG 到 snake 分支
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./dist
+          publish_dir: ./build/site
           publish_branch: snake
+          # 图片分支只留最新一版，不攒历史。
+          force_orphan: true
+          commit_message: 'chore: 更新主页 SVG'
+
+      - name: 提交 stats.md 回 main
+        # 只有 main 的产物才回写，避免从别的分支手动触发时把分支内容推到 main。
+        if: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # git diff --quiet 返回 0 说明和上次提交完全一致；stats.md 还没被跟踪（首次生成）时也算有变化。
+          if git diff --quiet -- stats.md && git ls-files --error-unmatch -- stats.md >/dev/null 2>&1; then
+            echo "stats.md 没有变化，跳过提交"
+            exit 0
+          fi
+
+          git add -- stats.md
+          git commit -m "chore: 整点更新统计"
+
+          # 排队期间可能有人推了 main，先 rebase 再推，避免 non-fast-forward。
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+      - name: 失败时在日志里点出来
+        if: failure()
+        run: echo "::error::本次统计构建失败，snake 分支与 stats.md 都停在上一次成功的结果上，请看上一步的日志。"

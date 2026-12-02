@@ -1,7 +1,5 @@
 name: Snake 7-Color Random On Load
 on:
-  schedule:
-    - cron: "*/30 * * * *"
   workflow_dispatch:
   repository_dispatch:
     types:

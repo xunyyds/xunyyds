@@ -24,7 +24,7 @@ LEVELS = {
     "light": ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"],
     "dark": ["#161b22", "#0e4429", "#006d32", "#26a641", "#39d353"],
 }
-KEYS = 120
+KEYS = 180
 BEAN_RX, BEAN_RY = 5.6, 6.6
 
 
@@ -36,17 +36,29 @@ def lvl(count):
     return 0 if count <= 0 else 1 if count <= 2 else 2 if count <= 5 else 3 if count <= 9 else 4
 
 
-def kf(name, samples):
-    parts = []
-    n = len(samples)
-    for i in range(KEYS):
-        val = samples[int(i * n / KEYS) % n]
-        parts.append("%.3f%%{transform:%s}" % (100.0 * i / KEYS, val))
-    parts.append("100%%{transform:%s}" % samples[0])
-    return "@keyframes %s{%s}" % (name, "".join(parts))
+def kf(name, pairs):
+    """pairs = [(百分比, transform 值), ...]，直接按真实时间轴写关键帧。"""
+    body = "".join("%.3f%%{transform:%s}" % (pct, val) for pct, val in pairs)
+    return "@keyframes %s{%s}" % (name, body)
+
+
+PLAY_PCT = 100.0 * G.PLAY_SECONDS / G.TOTAL_SECONDS
 
 
 # ---- 造型 -------------------------------------------------------
+def crown_keyframes(name, pairs):
+    """皇冠专用关键帧：位置变化写在同一时刻的前后两帧，避免插值出"飞行残影"。"""
+    parts = []
+    prev = None
+    for pct, val in pairs:
+        if val != prev:
+            if prev is not None:
+                parts.append("%.3f%%{transform:%s}" % (max(pct - 0.02, 0.0), prev))
+            parts.append("%.3f%%{transform:%s}" % (pct, val))
+            prev = val
+    return "@keyframes %s{%s}" % (name, "".join(parts))
+
+
 def snake_art(t):
     return (
         '<ellipse cx="0.6" cy="2" rx="8.2" ry="7" fill="%s" opacity="0.16"/>'
@@ -95,83 +107,109 @@ def medal(face, rim):
 
 
 # ---- 采样 -------------------------------------------------------
+def _play_times():
+    """比赛阶段的采样时刻 → 百分比（均匀铺在 0~PLAY_PCT）。"""
+    return [PLAY_PCT * i / float(KEYS - 1) for i in range(KEYS)]
+
+
 def sample_snake_head():
-    out = []
-    for i in range(KEYS):
-        t = i / float(KEYS) * G.PLAY_SECONDS
-        _, head, _, _ = G.snake_state(t)
-        x, y = cell_px(*head)
-        nxt = G.TRACK[(G.TRACK.index(head) + 1) % len(G.TRACK)]
-        nx, ny = cell_px(*nxt)
-        ang = math.degrees(math.atan2(y - ny, x - nx))
-        out.append("translate(%.1fpx,%.1fpx) rotate(%.1fdeg)" % (x, y, ang))
-    out.append("translate(%.1fpx,%.1fpx) rotate(0deg)"
-               % (WIDTH / 2 + 96, GRID_Y + 84 - 46 - 10))
-    return out
+    pairs = []
+    last_x = last_y = 0.0
+    for pct in _play_times():
+        t = pct / PLAY_PCT * G.PLAY_SECONDS
+        gx, gy, ang = G.snake_head_point(t)
+        last_x, last_y = GRID_X + gx * CELL, GRID_Y + gy * CELL
+        pairs.append((pct, "translate(%.1fpx,%.1fpx) rotate(%.1fdeg)"
+                      % (last_x, last_y, ang)))
+    # 颁奖阶段：蛇头走到 1 号台顶面上站好（台顶 y = 84+64-46 = 102，头底贴着台面）
+    target_x, target_y = WIDTH / 2, GRID_Y + 84 - 46 - 9
+    for s in range(1, 7):
+        f = s / 6.0
+        pairs.append((PLAY_PCT + (100 - PLAY_PCT) * f,
+                      "translate(%.1fpx,%.1fpx) rotate(0deg)"
+                      % (last_x + (target_x - last_x) * f,
+                         last_y + (target_y - last_y) * f)))
+    return pairs
 
 
 def sample_snake_body():
-    paths = []
+    pairs = []
     # 身体保持紧凑的 14 节：蛇头沿轨道走，身后留下被吃空的格子作为轨迹。
-    # 若让身体长度等于已吃格数（371 节），整张图会被糊成一坨。
     BODY = 14
-    for i in range(KEYS):
-        t = i / float(KEYS) * G.PLAY_SECONDS
+    for pct in _play_times():
+        t = pct / PLAY_PCT * G.PLAY_SECONDS
         progress, head, _, eaten = G.snake_state(t)
         idx = int(progress) % len(G.TRACK)
         # 用 max 钳制，不回绕到轨道末尾——否则蛇头在行首时身体会连到行末，
         # 画出一条横贯全屏的斜线。
         cells = [G.TRACK[max(idx - k, 0)] for k in range(BODY - 1, -1, -1)]
         pts = [cell_px(*c) for c in cells]
-        paths.append("M" + " L".join("%.1f %.1f" % p for p in pts))
-    # 颁奖阶段：身体缩到 1 号台后方，别横在台面上
-    tail = "M%.1f %.1f L%.1f %.1f" % (
-        WIDTH / 2 + 96, GRID_Y + 84 - 46 - 10,
-        WIDTH / 2 + 110, GRID_Y + 84 - 46 - 8,
-    )
-    paths.append(tail)
-    return paths
+        pairs.append((pct, "M" + " L".join("%.1f %.1f" % p for p in pts)))
+    # 颁奖阶段：身体彻底移出画布（留一小截会横在台面上）
+    pairs.append((PLAY_PCT + 0.01, "M-60 -60 L-60 -60"))
+    return pairs
+
+
+def bean_podium_slot(entries, i):
+    """这只豆应该站第几号台（1=中间最高）；没进前三就退到场边。"""
+    rank = next((e for e in entries if e["kind"] == "bean" and e["index"] == i), None)
+    place = rank["place"] if rank else 99
+    base_y = GRID_Y + 84
+    heights = {1: 46, 2: 34, 3: 26}
+    slots = {1: WIDTH / 2, 2: WIDTH / 2 - 150, 3: WIDTH / 2 + 150}
+    if place in slots:
+        return slots[place], base_y - heights[place] - BEAN_RY
+    # 没上台的在右侧场边排队
+    return WIDTH - 120 - (place - 4) * 30, base_y - 6
 
 
 def sample_bean(i, entries):
-    out = []
-    for k in range(KEYS):
-        t = k / float(KEYS) * G.PLAY_SECONDS
+    pairs = []
+    last_px = last_py = 0.0
+    for pct in _play_times():
+        t = pct / PLAY_PCT * G.PLAY_SECONDS
         x, y, ang, _, _ = G.bean_state(t, i)
-        px = GRID_X + x * CELL
-        py = GRID_Y + y * CELL
-        out.append("translate(%.1fpx,%.1fpx) rotate(%.1fdeg)" % (px, py, ang))
-    rank = next((e for e in entries if e["kind"] == "bean" and e["index"] == i), None)
-    place = rank["place"] - 1 if rank else 3
-    base_y = GRID_Y + 84
-    heights = {1: 46, 2: 34, 3: 26, 4: 18}
-    slots = {0: WIDTH / 2, 1: WIDTH / 2 - 150, 2: WIDTH / 2 + 150, 3: WIDTH / 2 + 262}
-    place = min(place, 3)
-    out.append("translate(%.1fpx,%.1fpx) rotate(0deg)"
-               % (slots[place], base_y - heights[place + 1] - BEAN_RY))
-    return out
+        last_px, last_py = GRID_X + x * CELL, GRID_Y + y * CELL
+        pairs.append((pct, "translate(%.1fpx,%.1fpx) rotate(%.1fdeg)"
+                      % (last_px, last_py, ang)))
+    tx, ty = bean_podium_slot(entries, i)
+    # 从 play_pct 开始走向自己的位置，到 100% 站定
+    for s in range(1, 9):
+        f = s / 8.0
+        pairs.append((PLAY_PCT + (100 - PLAY_PCT) * f,
+                      "translate(%.1fpx,%.1fpx) rotate(0deg)"
+                      % (last_px + (tx - last_px) * f, last_py + (ty - last_py) * f)))
+    return pairs
 
 
 def sample_crown(entries):
+    """皇冠：比赛中跟着队尾那只；颁奖时戴在冠军头上，并跟着它走上台。"""
     per = [[] for _ in BEANS]
-    for k in range(KEYS):
-        t = k / float(KEYS) * G.PLAY_SECONDS
+    last_poses = [None] * len(BEANS)
+    for pct in _play_times():
+        t = pct / PLAY_PCT * G.PLAY_SECONDS
         holder = G.crown_holder(t)
-        for i in range(4):
-            if i == holder:
-                x, y, _, _, _ = G.bean_state(t, i)
-                per[i].append("translate(%.1fpx,%.1fpx)"
-                              % (GRID_X + x * CELL, GRID_Y + y * CELL - BEAN_RY - 4))
-            else:
-                per[i].append("translate(-30px,-30px)")
+        for i in range(len(BEANS)):
+            x, y, _, _, _ = G.bean_state(t, i)
+            pose = (GRID_X + x * CELL, GRID_Y + y * CELL - BEAN_RY - 4.5)
+            last_poses[i] = pose
+            per[i].append((pct, "translate(%.1fpx,%.1fpx)" % pose
+                           if i == holder else "translate(-40px,-40px)"))
     champ = next((e for e in entries if e["kind"] == "bean" and e["place"] == 1), None)
-    for i in range(4):
+    for i in range(len(BEANS)):
         if champ and champ["index"] == i:
-            x, y, _, _, _ = G.bean_state(G.PLAY_SECONDS - 0.01, i)
-            per[i].append("translate(%.1fpx,%.1fpx)"
-                          % (GRID_X + x * CELL, GRID_Y + y * CELL - BEAN_RY - 4))
+            tx, ty = bean_podium_slot(entries, i)
+            ty -= BEAN_RY + 4.5
+            sx, sy = last_poses[i]
+            for s in range(1, 9):
+                f = s / 8.0
+                per[i].append((PLAY_PCT + (100 - PLAY_PCT) * f,
+                               "translate(%.1fpx,%.1fpx)"
+                               % (sx + (tx - sx) * f, sy + (ty - sy) * f)))
         else:
-            per[i].append("translate(-30px,-30px)")
+            for s in range(1, 9):
+                per[i].append((PLAY_PCT + (100 - PLAY_PCT) * s / 8.0,
+                               "translate(-40px,-40px)"))
     return per
 
 
@@ -225,14 +263,13 @@ def render(data, theme_name="light", seed=20261202):
     body = ['<g class="grid">%s</g>' % "".join(cells)]
 
     # 蛇身
-    body_samples = sample_snake_body()
-    d_steps = "".join("%.3f%%{d:'%s'}" % (100.0 * i / KEYS, d)
-                      for i, d in enumerate(body_samples))
+    body_pairs = sample_snake_body()
+    d_steps = "".join("%.3f%%{d:'%s'}" % (pct, d) for pct, d in body_pairs)
     css.append("@keyframes bodyrun{%s}" % d_steps)
     css.append(".snake-body{fill:none;stroke:var(--cs);stroke-width:9;stroke-linecap:round;"
                "stroke-linejoin:round;animation:bodyrun %.2fs steps(1,end) infinite}"
                % G.TOTAL_SECONDS)
-    body.append('<path class="snake-body" d="%s"/>' % body_samples[0])
+    body.append('<path class="snake-body" d="%s"/>' % body_pairs[0][1])
 
     # 蛇头
     css.append(kf("headrun", sample_snake_head()))
@@ -247,9 +284,10 @@ def render(data, theme_name="light", seed=20261202):
         body.append('<g class="bean bean%d"><g class="hop">%s</g></g>'
                     % (i, bean_art(spec["color"], t["bg"])))
 
-    # 皇冠
+    # 皇冠：显隐必须在同一时刻瞬间切换，否则 CSS 会把"隐藏位置"当前一帧插值，
+    # 拖出一道划过画面的残影。
     for i, frames in enumerate(sample_crown(entries)):
-        css.append(kf("crown%d" % i, frames))
+        css.append(crown_keyframes("crown%d" % i, frames))
         css.append(".crown%d{animation:crown%d %.2fs linear infinite}"
                    % (i, i, G.TOTAL_SECONDS))
         body.append('<g class="crown crown%d">%s</g>' % (i, crown_art()))
@@ -286,21 +324,11 @@ def _podium(entries, t, play_pct):
                      % (x - 60, base - h, h, t["panel"], t["border"]))
         parts.append('<text x="%.1f" y="%.1f" text-anchor="middle" class="legend">%d</text>'
                      % (x, base - h + 16, place))
-        # 角色站在台面上：脚下投影 + 冠军稍放大，像领奖的选手
-        scale = 1.28 if place == 1 else 1.1
-        parts.append('<ellipse cx="%.1f" cy="%.1f" rx="14" ry="3" fill="%s" opacity="0.18"/>'
-                     % (x, base - h - 1, t["shadow"]))
-        if e["kind"] == "snake":
-            art = '<g transform="translate(%.1f,%.1f) scale(%.2f)">%s</g>' % (
-                x, base - h - 17, scale, snake_art(t))
-        else:
-            art = '<g transform="translate(%.1f,%.1f) scale(%.2f)">%s</g>' % (
-                x, base - h - BEAN_RY - 2, scale, bean_art(e["color"], t["bg"]))
-        parts.append(art)
-        if place <= 3:
-            m = medals[place - 1]
-            parts.append('<g transform="translate(%.1f,%.1f)">%s</g>'
-                         % (x + 34, base - h - 34, medal(*m)))
+        # 角色本身由动画关键帧"走上台"（见 sample_bean / sample_snake_head），
+        # 这里只画台子、名次、奖牌和名字，否则同一个角色会被重复画一遍。
+        m = medals[place - 1]
+        parts.append('<g transform="translate(%.1f,%.1f)">%s</g>'
+                     % (x + 38, base - h - 14, medal(*m)))
         parts.append('<text x="%.1f" y="%.1f" class="legend" text-anchor="middle">%s</text>'
                      % (x, base + 18, esc(e["name"])))
     parts.append('</g>')

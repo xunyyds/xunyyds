@@ -1,0 +1,5 @@
+# 统一用 LF：构建脚本与工作流在 Linux runner 上跑，别让 Windows 的 CRLF 混进来
+*.py   text eol=lf
+*.yml  text eol=lf
+*.yaml text eol=lf
+*.md   text eol=lf

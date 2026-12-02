@@ -31,15 +31,14 @@ PLAY_SECONDS = 30.0
 CEREMONY_SECONDS = 4.0
 TOTAL_SECONDS = PLAY_SECONDS + CEREMONY_SECONDS
 
-# 豆子轨道：中心在盘面中部，半径略小于盘面
-LANE_CX = (COLS - 1) / 2.0
-LANE_CY = (ROWS - 1) / 2.0
-LANE_RX = 19.0
-LANE_RY = 2.35
+# 豆子队列：排在蛇头前方，队尾那只戴皇冠（离蛇最近，像在追前面几只）
+BEAN_BASE_GAP = 3.2       # 队尾离蛇头几格
+BEAN_SPACING = 3.6        # 豆子间距（格）
+SWAP_CELLS = 26.0         # 每走这么多格，队首"被追到"轮转到队尾换人
 
-BEAN_SPEED = 0.055        # 圈/秒（比蛇快）
-HUNTER_SPEED = 0.063      # 抓人者稍快
-CROWN_PERIOD = 7.5        # 每 7.5 秒换一次人
+BEAN_SPEED = 0.055        # 保留给旧调用方，新模型不再按速度积分
+HUNTER_SPEED = 0.063
+CROWN_PERIOD = 7.5
 DEATH_TIMES = {2: 12.4, 3: 22.8}   # 哪只豆在第几秒不小心踩到蛇
 
 
@@ -73,30 +72,64 @@ def snake_state(t):
 
 
 def _wobble(t, i):
-    """平滑扰动：让豆子不像在跑机械圆。"""
+    """平滑扰动：让豆子不像在跑机械直线。"""
     return 0.09 * math.sin(2 * math.pi * 0.13 * t + i * 1.7) + \
            0.04 * math.sin(2 * math.pi * 0.31 * t + i * 0.9)
 
 
-def bean_state(t, i):
-    """返回 (x, y, 朝向角, 是否抓人者, 是否存活)。"""
+def bean_order(progress):
+    """按"离蛇头多远"从前往后排的豆子顺序；队尾那只戴皇冠（它离蛇最近、在追前面几只）。"""
+    swaps = int(progress / SWAP_CELLS)
+    shift = swaps % len(BEANS)
+    base = list(range(len(BEANS)))
+    return base[shift:] + base[:shift]
+
+
+def _track_point(index):
+    """轨道上的连续下标 → (格坐标 x, 格坐标 y, 朝向角)，相邻格之间做线性插值。"""
+    base = int(math.floor(index)) % TRACK_LEN
+    frac = index - math.floor(index)
+    col0, row0 = TRACK[base]
+    col1, row1 = TRACK[(base + 1) % TRACK_LEN]
+    x = col0 + (col1 - col0) * frac
+    y = row0 + (row1 - row0) * frac
+    angle = math.degrees(math.atan2(row1 - row0, col1 - col0))
+    return float(x), float(y), angle
+
+
+def snake_head_point(t):
+    """蛇头的连续格坐标（亚格精度），供渲染层取更平滑的位置。"""
     t = _wrap(t)
-    is_hunter = int(t / CROWN_PERIOD) % len(BEANS) == i
-    speed = HUNTER_SPEED if is_hunter else BEAN_SPEED
-    phase = i / float(len(BEANS))
-    theta = 2 * math.pi * (speed * t + phase + _wobble(t, i))
-    x = LANE_CX + LANE_RX * math.cos(theta)
-    y = LANE_CY + LANE_RY * math.sin(theta)
-    # 切向朝向（导数方向）
-    dx = -LANE_RX * math.sin(theta)
-    dy = LANE_RY * math.cos(theta)
-    angle = math.degrees(math.atan2(dy, dx))
+    return _track_point(t * SNAKE_SPEED_CELLS)
+
+
+def bean_state(t, i):
+    """返回 (格x, 格y, 朝向角, 是否抓人者, 是否存活)。
+
+    豆子排在蛇头前方的一段轨道上，横向轻微摆动；队尾那只戴皇冠，
+    离蛇最近、看起来在追前面三只。每 SWAP_CELLS 格换一次人（队首被"追到"后轮转到队尾）。
+    """
+    t = _wrap(t)
+    progress = t * SNAKE_SPEED_CELLS
+    order = bean_order(progress)
+    rank = order.index(i)                 # 0 = 最前面
+    ahead = BEAN_BASE_GAP + (len(BEANS) - 1 - rank) * BEAN_SPACING
+
+    x, y, angle = _track_point(progress + ahead)
+
+    # 横向摆动，让队形活一点
+    y += math.sin(2 * math.pi * 0.22 * t + i * 2.1) * 0.42
+    y = min(max(y, 0.4), ROWS - 1.4)
+
+    is_hunter = rank == len(order) - 1
     alive = t < DEATH_TIMES.get(i, float("inf"))
     return x, y, angle, is_hunter, alive
 
 
 def crown_holder(t):
-    return int(_wrap(t) / CROWN_PERIOD) % len(BEANS)
+    progress = _wrap(t) * SNAKE_SPEED_CELLS
+    order = bean_order(progress)
+    return order[-1]
 
 
 def ranking(seed=20261202):

@@ -2,7 +2,7 @@
 
 小沫（@xunyyds）的公开数据完整快照：贡献、连续记录、分布、仓库、语言与代码改动。
 
-- **更新时间**：2026-12-03 21:34
+- **更新时间**：2026-12-03 22:30
 - **统计时区**：UTC+8（北京时间，贡献窗口按此时区切分）
 - **更新频率**：每小时整点自动重写本页
 - **简介**：Software Developer • Focus on Java & Application Development
@@ -11,12 +11,12 @@
 
 | 指标 | 数值 |
 | :--- | ---: |
-| 关注者 Followers | 16 |
+| 关注者 Followers | 17 |
 | 关注中 Following | 9 |
 | 公开仓库 Public repos | 13 |
 | Gist | 0 |
 | 账号创建 | 2023-02-03 |
-| 总 Star | 80 |
+| 总 Star | 81 |
 | 总 Fork | 14 |
 | 仓库总体积 | 31.0 MB |
 | 我名下仓库里未关闭的 Issue | 0 |
@@ -43,8 +43,7 @@
 | 搜索到的 PR | 20 |
 | 其中已合并 | 14 |
 | 其中仍开启 | 0 |
-| 我创建的 Issue（仍开启 1 / 已关闭 0） | 1 |
-| 搜索到的评审 | 2 |
+| 我创建的 Issue（仍开启 1 / 已关闭 --） | 1 |
 
 搜索接口按作者匹配，只覆盖能被搜索到的公开仓库与其分支，因此这里的数字与上面的贡献窗口对不上（提交 720 对 1,414），偏低是正常现象；两者是两套口径，不能相加，也不能互相换算。
 
@@ -105,7 +104,7 @@
 
 | 仓库 | Star | Fork | 语言 | 体积 | 最后推送 | 描述 |
 | :--- | ---: | ---: | :--- | ---: | :--- | :--- |
-| [xpatch-manager](https://github.com/xunyyds/xpatch-manager) | 61 | 14 | Kotlin | 5.8 MB | 2026-12-02 | 免 Root 的 Xposed 框架，适配 Android 10 ~ 17 |
+| [xpatch-manager](https://github.com/xunyyds/xpatch-manager) | 62 | 14 | Kotlin | 5.8 MB | 2026-12-02 | 免 Root 的 Xposed 框架，适配 Android 10 ~ 17 |
 | [QFloatingX](https://github.com/xunyyds/QFloatingX) | 6 | 0 | Java | 3.3 MB | 2026-11-25 | 基于QFun模块开发的bsh脚本Development of bsh based on qfun module script |
 | [-QFun](https://github.com/xunyyds/-QFun)（Fork） | 3 | 0 | Java | 1.3 MB | 2026-10-24 | 一个QQ/TIM功能性Xposed模块 |
 | [dsh-context-presets](https://github.com/xunyyds/dsh-context-presets) | 2 | 0 | JavaScript | 124.0 KB | 2026-10-25 | 按模型自定义上下文窗口的 DSH 插件 |
@@ -118,7 +117,7 @@
 | [kelaile](https://github.com/xunyyds/kelaile) | 1 | 0 | Kotlin | 764.0 KB | 2026-11-01 | -- |
 | [litmus](https://github.com/xunyyds/litmus) | 0 | 0 | Java | 1.2 MB | 2026-11-10 | Android 篡改检测靶场：把「过检测」变成可复现的分数 / Tamper-detection benchmark for Android |
 | [xunyyds](https://github.com/xunyyds/xunyyds) | 0 | 0 | Python | 114.0 KB | 2026-12-03 | 个人主页 |
-| **合计** | **80** | **14** | -- | **31.0 MB** | -- | 共 13 个仓库，其中 Fork 1 个 |
+| **合计** | **81** | **14** | -- | **31.0 MB** | -- | 共 13 个仓库，其中 Fork 1 个 |
 
 按 Star 降序；只统计公开仓库，私有仓库不计入；最后推送时间已折算到 UTC+8。
 
@@ -186,4 +185,4 @@
 - **代码改动口径**：只统计本人名下 13 个公开仓库、按作者匹配，共 703 次提交，是贡献统计的子集，与「近一年」的 1,414 次提交不同口径。
 - **仓库范围**：只统计公开仓库，私有仓库不计入；仓库表、Star / Fork / 体积合计、语言字节都只覆盖这 13 个公开仓库（账户资料里的公开仓库数同为 13）。
 - **渲染**：本页由 `scripts/stats_page.py` 从 `build/data.json` 生成，请勿手工编辑。
-- **本页生成时间**：2026-12-03 21:34（UTC+8）。
+- **本页生成时间**：2026-12-03 22:30（UTC+8）。

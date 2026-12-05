@@ -2,7 +2,7 @@
 
 小沫（@xunyyds）的公开数据完整快照：贡献、连续记录、分布、仓库、语言与代码改动。
 
-- **更新时间**：2026-12-06 01:46
+- **更新时间**：2026-12-06 02:07
 - **统计时区**：UTC+8（北京时间，贡献窗口按此时区切分）
 - **更新频率**：每小时整点自动重写本页
 - **简介**：Software Developer • Focus on Java & Application Development
@@ -118,7 +118,7 @@
 | [html](https://github.com/xunyyds/html) | 1 | 0 | HTML | 17.8 MB | 2026-10-31 | -- |
 | [kelaile](https://github.com/xunyyds/kelaile) | 1 | 0 | Kotlin | 764.0 KB | 2026-11-01 | -- |
 | [litmus](https://github.com/xunyyds/litmus) | 0 | 0 | Java | 1.2 MB | 2026-11-10 | Android 篡改检测靶场：把「过检测」变成可复现的分数 / Tamper-detection benchmark for Android |
-| [xunyyds](https://github.com/xunyyds/xunyyds) | 0 | 0 | Python | 138.0 KB | 2026-12-05 | 个人主页 |
+| [xunyyds](https://github.com/xunyyds/xunyyds) | 0 | 0 | Python | 138.0 KB | 2026-12-06 | 个人主页 |
 | **合计** | **88** | **15** | -- | **31.4 MB** | -- | 共 14 个仓库，其中 Fork 1 个 |
 
 按 Star 降序；只统计公开仓库，私有仓库不计入；最后推送时间已折算到 UTC+8。
@@ -188,4 +188,4 @@
 - **代码改动口径**：只统计本人名下 14 个公开仓库、按作者匹配，共 748 次提交，是贡献统计的子集，与「近一年」的 1,507 次提交不同口径。
 - **仓库范围**：只统计公开仓库，私有仓库不计入；仓库表、Star / Fork / 体积合计、语言字节都只覆盖这 14 个公开仓库（账户资料里的公开仓库数同为 14）。
 - **渲染**：本页由 `scripts/stats_page.py` 从 `build/data.json` 生成，请勿手工编辑。
-- **本页生成时间**：2026-12-06 01:46（UTC+8）。
+- **本页生成时间**：2026-12-06 02:07（UTC+8）。

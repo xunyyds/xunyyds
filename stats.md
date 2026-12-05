@@ -2,7 +2,7 @@
 
 小沫（@xunyyds）的公开数据完整快照：贡献、连续记录、分布、仓库、语言与代码改动。
 
-- **更新时间**：2026-12-05 08:39
+- **更新时间**：2026-12-05 09:02
 - **统计时区**：UTC+8（北京时间，贡献窗口按此时区切分）
 - **更新频率**：每小时整点自动重写本页
 - **简介**：Software Developer • Focus on Java & Application Development
@@ -113,7 +113,7 @@
 | [API](https://github.com/xunyyds/API) | 1 | 0 | HTML | 87.0 KB | 2026-09-08 | API |
 | [FukeCrash](https://github.com/xunyyds/FukeCrash) | 1 | 0 | Java | 12.0 KB | 2026-04-13 | 基于QFun开发的Java脚本 |
 | [QFun-MCP](https://github.com/xunyyds/QFun-MCP) | 1 | 0 | Java | 47.0 KB | 2026-10-24 | 基于QFun模块的Java脚本 |
-| [dsh-qqbot-fish](https://github.com/xunyyds/dsh-qqbot-fish) | 1 | 0 | JavaScript | 401.0 KB | 2026-12-05 | DSH 的官方 QQ 机器人增强插件 |
+| [dsh-qqbot-fish](https://github.com/xunyyds/dsh-qqbot-fish) | 1 | 0 | JavaScript | 422.0 KB | 2026-12-05 | DSH 的官方 QQ 机器人增强插件 |
 | [fuckqqlink](https://github.com/xunyyds/fuckqqlink) | 1 | 0 | Java | 10.0 KB | 2026-05-13 | Bsh based on qfun script |
 | [html](https://github.com/xunyyds/html) | 1 | 0 | HTML | 17.8 MB | 2026-10-31 | -- |
 | [kelaile](https://github.com/xunyyds/kelaile) | 1 | 0 | Kotlin | 764.0 KB | 2026-11-01 | -- |
@@ -156,25 +156,25 @@
 
 ## 语言
 
-共 12 种语言 · 合计 9.7 MB。
+共 12 种语言 · 合计 9.8 MB。
 
 | 语言 | 占比 | 字节 | 仓库数 |
 | :--- | ---: | ---: | ---: |
-| Java | 52.81% | 5,391,012 | 7 |
-| Kotlin | 31.10% | 3,174,681 | 3 |
-| JavaScript | 6.47% | 660,281 | 4 |
-| Python | 5.47% | 558,267 | 4 |
-| HTML | 1.70% | 173,109 | 4 |
+| Java | 52.70% | 5,391,012 | 7 |
+| Kotlin | 31.04% | 3,174,681 | 3 |
+| JavaScript | 6.66% | 681,275 | 4 |
+| Python | 5.46% | 558,267 | 4 |
+| HTML | 1.69% | 173,109 | 4 |
 | C++ | 1.53% | 156,489 | 3 |
 | Rust | 0.44% | 45,165 | 1 |
-| PowerShell | 0.27% | 27,106 | 1 |
+| PowerShell | 0.26% | 27,106 | 1 |
 | Shell | 0.09% | 9,260 | 3 |
 | CMake | 0.07% | 7,311 | 3 |
 | CSS | 0.04% | 4,307 | 1 |
 | AIDL | 0.01% | 978 | 1 |
-| **合计** | **100.00%** | **10,207,966** | -- |
+| **合计** | **99.99%** | **10,228,960** | -- |
 
-占比按各仓库语言字节数汇总后计算；各项之和为 100.00%，差额来自四舍五入。
+占比按各仓库语言字节数汇总后计算；各项之和为 99.99%，差额来自四舍五入。
 
 ## 说明
 
@@ -188,4 +188,4 @@
 - **代码改动口径**：只统计本人名下 14 个公开仓库、按作者匹配，共 748 次提交，是贡献统计的子集，与「近一年」的 1,507 次提交不同口径。
 - **仓库范围**：只统计公开仓库，私有仓库不计入；仓库表、Star / Fork / 体积合计、语言字节都只覆盖这 14 个公开仓库（账户资料里的公开仓库数同为 14）。
 - **渲染**：本页由 `scripts/stats_page.py` 从 `build/data.json` 生成，请勿手工编辑。
-- **本页生成时间**：2026-12-05 08:39（UTC+8）。
+- **本页生成时间**：2026-12-05 09:02（UTC+8）。

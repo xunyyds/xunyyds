@@ -9,3 +9,17 @@ __pycache__/
 .agent-teams/
 
 # 注意：stats.md 不要忽略——它是统计页，由 Actions 提交回 main，README 的「更多 →」指向它
+
+# 调试浏览器临时 profile（不入库）
+.edge-profile*/
+
+# 本地备份/导出产物（不入库）
+.backup-before-rewrite/
+.backup-before-visuals/
+.legacy-backup/
+xunyyds-export.zip
+
+# 本地实验/虚拟环境（不入库）
+.exp-muse/
+.venv/
+*.json.bak

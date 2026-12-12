@@ -1,105 +1,200 @@
 #!/usr/bin/env python3
-"""贡献热力图动画 v3：基于 game_lite 解析模型，轻量、平滑、可复现。
+"""贡献热力图动画 v4.1（GitHub README 兼容：纯 CSS @keyframes、零 JS、双主题、体积压缩）。
 
-时间轴：0~30s 游戏（蛇吃满 371 格、四豆追逐换冠、意外触蛇阵亡），
-        30~34s 颁奖结算（蛇戴金牌立于 1 号台、皇冠归最高名次的存活豆），循环。
-所有元素由同一总时长的 CSS 关键帧驱动，只烘焙 KEYS(180) 帧。
-蛇身规格 = game_lite.SNAKE_VISUAL_BODY 节连续轨迹点，与蛇头同步线性插值。
+特点：
+  1) 贪吃蛇采用 snk_solver 最优寻路吃贡献格算法（只吃有贡献的格子，吃完即胜）；
+  2) 四只糖豆在独立 2D 平面进行鬼抓人（5 种道具 + 体力耗尽/全抓结束判定），与蛇完全解耦；
+  3) 采用 Platane/snk 中点帧消除策略压缩冗余关键帧，大幅降低 SVG 体积；
+  4) 零 <script>、零 var()、零 SMIL，完全符合 GitHub <img> CSP。
 """
 
+import json
 import math
+import os
 import re
 
-import game_lite as G
+import bean_arena as A
+import snk_solver as S
 import theme as theme_mod
 
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_WEIGHTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "bean_policy_weights.json")
 
-WIDTH, HEIGHT = 880, 230
+WIDTH, HEIGHT = 880, 238
 PAD_X = 24
-CELL = G.CELL
-COLS, ROWS = G.COLS, G.ROWS
+CELL = A.CELL
+COLS, ROWS = A.COLS, A.ROWS
 GRID_W, GRID_H = COLS * CELL, ROWS * CELL
 GRID_X = (WIDTH - GRID_W) // 2
 GRID_Y = 64
 
-BEANS = G.BEANS
+BEANS = A.BEANS
 LEVELS = {
     "light": ["#ebedf0", "#9be9a8", "#40c463", "#30a14e", "#216e39"],
     "dark": ["#161b22", "#0e4429", "#006d32", "#26a641", "#39d353"],
 }
-KEYS = 180
-BEAN_RX, BEAN_RY = 5.6, 6.6
+BEAN_RX, BEAN_RY = 6.2, 7.2
 
 
-def lvl(count):
-    return 0 if count <= 0 else 1 if count <= 2 else 2 if count <= 5 else 3 if count <= 9 else 4
+def _load_weights():
+    try:
+        with open(_WEIGHTS_PATH, encoding="utf-8") as fh:
+            d = json.load(fh)
+        if d.get("input_dim") == A.FEATURE_DIM:
+            return {"W1": d["W1"], "b1": d["b1"], "W2": d["W2"], "b2": d["b2"]}
+    except Exception:  # noqa: BLE001
+        pass
+    return None
 
 
-def kf(name, pairs):
-    """pairs = [(百分比, transform 值), ...]，直接按真实时间轴写关键帧。
-
-    rotate 角做连续展开（相邻帧差归一到 (-180,180]）：CSS 对 rotate 数值
-    线性插值，未展开时 ±180° 附近会整圈长转。
-    """
+def _unwrap_angles(items):
+    """items = [(pct, x, y, ang), ...]，展开角度避免 ±180° 跨越整圈旋转。"""
     out = []
     prev_rot = None
-    for pct, val in pairs:
-        m = re.search(r"rotate\((-?[\d.]+)deg\)", val)
-        if m:
-            rot = float(m.group(1))
-            if prev_rot is not None:
-                while rot - prev_rot > 180.0:
-                    rot -= 360.0
-                while rot - prev_rot <= -180.0:
-                    rot += 360.0
-            prev_rot = rot
-            val = val[:m.start(1)] + "%.1f" % rot + val[m.end(1):]
-        out.append((pct, val))
-    body = "".join("%.3f%%{transform:%s}" % (pct, val) for pct, val in out)
+    for pct, x, y, rot in items:
+        if prev_rot is not None:
+            while rot - prev_rot > 180.0:
+                rot -= 360.0
+            while rot - prev_rot <= -180.0:
+                rot += 360.0
+        prev_rot = rot
+        out.append((pct, x, y, rot))
+    return out
+
+
+def _prune_transform_kfs(items, protected_pcts=(), pos_tol=0.18, ang_tol=1.0):
+    """中点帧删除：删掉可由前后帧线性插值精确还原的冗余关键帧。"""
+    items = _unwrap_angles(items)
+    if len(items) <= 2:
+        return items
+    kept = [items[0]]
+    n = len(items)
+    i = 1
+    while i < n - 1:
+        p0, x0, y0, a0 = kept[-1]
+        p2, x2, y2, a2 = items[i + 1]
+        is_prot = any(abs(items[i][0] - pp) < 0.05 for pp in protected_pcts)
+        if is_prot or abs(p2 - p0) < 1e-6:
+            kept.append(items[i])
+            i += 1
+            continue
+        f = (items[i][0] - p0) / (p2 - p0)
+        ex = x0 + (x2 - x0) * f
+        ey = y0 + (y2 - y0) * f
+        ea = a0 + (a2 - a0) * f
+        if (abs(items[i][1] - ex) <= pos_tol and abs(items[i][2] - ey) <= pos_tol
+                and abs(items[i][3] - ea) <= ang_tol):
+            # 跳过当前帧 i（同时为避免连续跳过造成累积偏差，下一轮仍用刚保留的 kept[-1] 或只单跳）
+            kept.append(items[i + 1])
+            i += 2
+        else:
+            kept.append(items[i])
+            i += 1
+    if kept[-1][0] != items[-1][0]:
+        kept.append(items[-1])
+    return kept
+
+
+def _prune_path_kfs(items, protected_pcts=(), pos_tol=0.2):
+    """items = [(pct, [(x,y), ...]), ...]，对直线巡航段的路径关键帧做中点压缩。"""
+    if len(items) <= 2:
+        return items
+    kept = [items[0]]
+    n = len(items)
+    i = 1
+    while i < n - 1:
+        p0, pts0 = kept[-1]
+        p1, pts1 = items[i]
+        p2, pts2 = items[i + 1]
+        is_prot = any(abs(p1 - pp) < 0.05 for pp in protected_pcts)
+        if is_prot or abs(p2 - p0) < 1e-6 or len(pts0) != len(pts1) or len(pts1) != len(pts2):
+            kept.append(items[i])
+            i += 1
+            continue
+        f = (p1 - p0) / (p2 - p0)
+        ok = True
+        for (x0, y0), (x1, y1), (x2, y2) in zip(pts0, pts1, pts2):
+            if abs(x1 - (x0 + (x2 - x0) * f)) > pos_tol or abs(y1 - (y0 + (y2 - y0) * f)) > pos_tol:
+                ok = False
+                break
+        if ok:
+            kept.append(items[i + 1])
+            i += 2
+        else:
+            kept.append(items[i])
+            i += 1
+    if kept[-1][0] != items[-1][0]:
+        kept.append(items[-1])
+    return kept
+
+
+def kf_transforms(name, items):
+    body = "".join(
+        "%.2f%%{transform:translate(%.1fpx,%.1fpx) rotate(%.1fdeg)}" % (pct, x, y, a)
+        for pct, x, y, a in items
+    )
     return "@keyframes %s{%s}" % (name, body)
 
 
-PLAY_PCT = 100.0 * G.PLAY_SECONDS / G.TOTAL_SECONDS
-
-
-# ---- 造型 -------------------------------------------------------
 def snake_art(t, color):
     return (
-        '<ellipse cx="0.6" cy="2" rx="8.2" ry="7" fill="%s" opacity="0.16"/>'
-        '<rect x="-5.9" y="-5.9" width="11.8" height="11.8" rx="4.2"'
+        '<ellipse cx="0.7" cy="2.2" rx="8.2" ry="7" fill="%s" opacity="0.16"/>'
+        '<rect x="-6.0" y="-5.8" width="12.0" height="11.6" rx="4.4"'
         ' fill="%s" stroke="%s" stroke-width="1.4"/>'
-        '<circle cx="1.2" cy="-2.2" r="1.85" fill="%s"/>'
-        '<circle cx="2.2" cy="-2.2" r="0.9" fill="%s"/>'
-        '<circle cx="1.2" cy="2.6" r="1.85" fill="%s"/>'
-        '<circle cx="2.2" cy="2.6" r="0.9" fill="%s"/>'
+        '<rect x="-3.5" y="-4.3" width="6.5" height="2.4" rx="1.2" fill="#fff" opacity="0.24"/>'
+        '<circle cx="1.6" cy="-2.2" r="1.85" fill="%s"/>'
+        '<circle cx="2.5" cy="-2.2" r="0.9" fill="%s"/>'
+        '<circle cx="1.6" cy="2.4" r="1.85" fill="%s"/>'
+        '<circle cx="2.5" cy="2.4" r="0.9" fill="%s"/>'
     ) % (t["shadow"], color, t["bg"], t["bg"], t["text"], t["bg"], t["text"])
 
 
-def bean_art(color, bg, dead=False):
+def bean_art(color, bg, is_hunter=False, dead=False):
     if dead:
         return (
-            '<ellipse rx="%.1f" ry="%.1f" fill="%s" stroke="%s" stroke-width="1.1"/>'
-            '<path d="M-3.2 -2.6 L-0.6 -0.2 M-0.6 -2.6 L-3.2 -0.2"'
+            '<ellipse rx="%.1f" ry="%.1f" fill="%s" stroke="#1f2328" stroke-width="1.1"/>'
+            '<path d="M-3.0 -2.4 L-0.6 -0.2 M-0.6 -2.4 L-3.0 -0.2"'
             ' stroke="#2b2b2b" stroke-width="1.1" stroke-linecap="round"/>'
-            '<path d="M0.8 -2.6 L3.4 -0.2 M3.4 -2.6 L0.8 -0.2"'
+            '<path d="M0.8 -2.4 L3.2 -0.2 M3.2 -2.4 L0.8 -0.2"'
             ' stroke="#2b2b2b" stroke-width="1.1" stroke-linecap="round"/>'
-        ) % (BEAN_RX, BEAN_RY, color, "#1f2328")
+        ) % (BEAN_RX, BEAN_RY, color)
+    ring = (
+        '<circle r="10.6" fill="none" stroke="#ef4444" stroke-width="1.2" opacity="0.6"'
+        ' stroke-dasharray="3 2"/>'
+    ) if is_hunter else ""
+    crown = (
+        '<path d="M-4.5 -7.5 L-4.5 -10.5 L-2 -8.8 L0 -11.5 L2 -8.8 L4.5 -10.5'
+        ' L4.5 -7.5 Z" fill="#ffd54a" stroke="#c8a01e" stroke-width="0.8"/>'
+    ) if is_hunter else ""
     return (
-        '<ellipse rx="%.1f" ry="%.1f" fill="%s" stroke="%s" stroke-width="1.1"/>'
-        '<circle cx="1.4" cy="-1.8" r="1.42" fill="#fff"/>'
-        '<circle cx="1.95" cy="-1.8" r="0.72" fill="#2b2b2b"/>'
-        '<circle cx="1.4" cy="1.9" r="1.42" fill="#fff"/>'
-        '<circle cx="1.95" cy="1.9" r="0.72" fill="#2b2b2b"/>'
+        ring
+        + '<ellipse cx="0.5" cy="2.2" rx="5.8" ry="4.5" fill="#000" opacity="0.14"/>'
+        + '<ellipse rx="%.1f" ry="%.1f" fill="%s" stroke="%s" stroke-width="1.15"/>'
+        '<ellipse cx="-1.6" cy="-2.8" rx="2.5" ry="1.5" fill="#fff" opacity="0.32"/>'
+        '<circle cx="1.7" cy="-2.0" r="1.65" fill="#fff"/>'
+        '<circle cx="2.4" cy="-2.0" r="0.82" fill="#2b2b2b"/>'
+        '<circle cx="1.7" cy="2.1" r="1.65" fill="#fff"/>'
+        '<circle cx="2.4" cy="2.1" r="0.82" fill="#2b2b2b"/>'
+        + crown
     ) % (BEAN_RX, BEAN_RY, color, bg)
 
 
-def crown_art():
-    return (
-        '<path d="M-5.5 2.2 L-5.5 -1.4 L-2.8 0.4 L0 -2.6 L2.8 0.4 L5.5 -1.4'
-        ' L5.5 2.2 Z" fill="#ffd54a" stroke="#c8a01e" stroke-width="0.9"/>'
-        '<rect x="-5.5" y="2.2" width="11" height="1.8" rx="0.9" fill="#c8a01e"/>'
-    )
+def item_art(kind):
+    if kind == "boost":
+        return ('<circle r="5.5" fill="#fef08a" stroke="#eab308" stroke-width="1.1"/>'
+                '<path d="M0.8 -3.5 L-2.0 0.3 L0.2 0.3 L-0.8 3.5 L2.2 -0.4 L0.0 -0.4 Z" fill="#b45309"/>')
+    if kind == "shield":
+        return ('<circle r="5.5" fill="#bae6fd" stroke="#0284c7" stroke-width="1.1"/>'
+                '<path d="M0 -3.4 L3.0 -2.0 V0.4 C3.0 2.0 1.4 3.2 0 3.7 C-1.4 3.2 -3.0 2.0 -3.0 0.4 V-2.0 Z" fill="#0369a1"/>')
+    if kind == "trap":
+        return ('<circle r="5.5" fill="#fecaca" stroke="#dc2626" stroke-width="1.1"/>'
+                '<path d="M-2.2 -2.2 L2.2 2.2 M2.2 -2.2 L-2.2 2.2" stroke="#991b1b" stroke-width="1.4" stroke-linecap="round"/>')
+    if kind == "slow":
+        return ('<circle r="5.5" fill="#cbd5e1" stroke="#64748b" stroke-width="1.1"/>'
+                '<circle r="2.3" fill="none" stroke="#334155" stroke-width="1.2"/>')
+    return ('<circle r="5.5" fill="#ddd6fe" stroke="#7c3aed" stroke-width="1.1" opacity="0.9"/>'
+            '<circle r="1.8" fill="#5b21b6"/>')
 
 
 def medal(face, rim):
@@ -111,312 +206,49 @@ def medal(face, rim):
     ) % (rim, face, rim)
 
 
-# ---- 采样 -------------------------------------------------------
-def _play_times():
-    """比赛阶段的采样时刻 → 百分比（均匀铺在 0~PLAY_PCT）。"""
-    return [PLAY_PCT * i / float(KEYS - 1) for i in range(KEYS)]
-
-
-def _t_to_pct(t):
-    return PLAY_PCT * t / G.PLAY_SECONDS
-
-
-def _direction_change_indices():
-    """运动环上方向改变的格下标（转角格）：到此下标的帧可消除拐角切角误差。"""
-    out = []
-    track = G.MOVEMENT_TRACK
-    n = len(track)
-    for j in range(n):
-        x0, y0 = track[j - 1]
-        x1, y1 = track[j]
-        x2, y2 = track[(j + 1) % n]
-        if (x1 - x0, y1 - y0) != (x2 - x1, y2 - y1):
-            out.append(j)
-    return out
-
-
-_DIR_CHANGES = _direction_change_indices()
-
-
-def _frame_pcts(extra_times=()):
-    """均匀帧 + 事件帧（合并去重、升序）：事件帧距既有帧 <0.01% 时跳过。"""
-    pcts = list(_play_times())
-    for t in extra_times:
-        if not (0.0 < t < G.PLAY_SECONDS):
-            continue
-        p = _t_to_pct(t)
-        if all(abs(p - q) > 0.01 for q in pcts):
-            pcts.append(p)
-    return sorted(pcts)
-
-
-def _corner_times(ahead):
-    """基线弧长超前量 ahead 的豆/头在转角格的时刻。"""
-    return [(j - ahead) / G.SNAKE_SPEED_CELLS for j in _DIR_CHANGES]
-
-
-def _head_pass_times(i):
-    """迎面交错峰值时刻（基线几何扫描）：豆与头邻行同列的 dx 局部极小时间。"""
-    ahead = G.slot_ahead(i)
-    times = []
-    prev_dx = None
-    steps = int(G.PLAY_SECONDS / 0.005)
-    vals = []
-    for k in range(steps + 1):
-        t = k * 0.005
-        prog = t * G.SNAKE_SPEED_CELLS
-        hx, hy = G.track_point(prog)[:2]
-        bx, by = G.track_point(prog + ahead)[:2]
-        vals.append((abs(bx - hx), abs(by - hy)))
-    for k in range(1, steps):
-        dx, dy = vals[k]
-        if (dx <= vals[k - 1][0] and dx <= vals[k + 1][0] and dx < G.HEADPASS_DX
-                and 0.55 <= dy <= 1.6 and (prev_dx is None or dx < prev_dx - 0.05)):
-            times.append(k * 0.005)
-            prev_dx = dx
-        elif dx >= G.HEADPASS_DX:
-            prev_dx = None
-    return times
-
-
-def _bean_event_times(i):
-    times = list(_corner_times(G.slot_ahead(i))) + _head_pass_times(i)
-    death = G.DEATH_TIMES.get(i)
-    if death is not None:
-        times += [death, death + G.CORPSE_SLIDE_SECONDS, death + G.DEATH_FADE_SECONDS]
-    return times
-
-
-def _crown_event_times():
-    times = [k * G.SWAP_SECONDS for k in range(1, int(G.PLAY_SECONDS / G.SWAP_SECONDS) + 1)]
-    times += list(G.DEATH_TIMES.values())
-    # 每次切换前 7ms 的跟随帧：阶跃保持帧取到切换前位姿，避免皇冠提前一帧停滞
-    times += [t - 0.007 for t in list(times) if t > 0.01]
-    return times
-
-
-def _ceremony_fracs():
-    return [s / 12.0 for s in range(1, 13)]
-
-
-def _bean_ceremony_xy(i, sx, sy, tx, ty, f):
-    """颁奖三段路径（纵→横→纵，途经本豆专属车行道）：车道间距 16px 互不相交。"""
-    lane_y = 56.0 + i * 16.0
-    if f < 0.30:
-        u = f / 0.30
-        return (sx, sy + (lane_y - sy) * u), (90.0 if lane_y >= sy else -90.0)
-    if f < 0.65:
-        u = (f - 0.30) / 0.35
-        return (sx + (tx - sx) * u, lane_y), (0.0 if tx >= sx else 180.0)
-    u = (f - 0.65) / 0.35
-    return (tx, lane_y + (ty - lane_y) * u), (90.0 if ty >= lane_y else -90.0)
-
-
-def _snake_ceremony_xy(sx, sy, tx, ty, f):
-    """蛇头颁奖两段路径（先纵对齐台面高、再横入位）：返回 ((x,y), 朝向角)。"""
-    if f < 0.35:
-        u = f / 0.35
-        return (sx, sy + (ty - sy) * u), (90.0 if ty >= sy else -90.0)
-    if f < 0.80:
-        u = (f - 0.35) / 0.45
-        return (sx + (tx - sx) * u, ty), (0.0 if tx >= sx else 180.0)
-    return (tx, ty), 0.0
-
-
-def sample_snake_head():
-    pairs = []
-    last_x = last_y = 0.0
-    for pct in _frame_pcts(_corner_times(0.0)):
-        t = pct / PLAY_PCT * G.PLAY_SECONDS
-        gx, gy, ang = G.snake_head_point(t)
-        last_x, last_y = GRID_X + gx * CELL, GRID_Y + gy * CELL
-        pairs.append((pct, "translate(%.1fpx,%.1fpx) rotate(%.1fdeg)"
-                      % (last_x, last_y, ang)))
-    target_x, target_y = WIDTH / 2, GRID_Y + 84 - 46 - 9
-    for f in _ceremony_fracs():
-        (x, y), ang = _snake_ceremony_xy(last_x, last_y, target_x, target_y, f)
-        pairs.append((PLAY_PCT + (100 - PLAY_PCT) * f,
-                      "translate(%.1fpx,%.1fpx) rotate(%.1fdeg)" % (x, y, ang)))
-    return pairs
-
-
-def sample_snake_body():
-    """蛇身：恒定 SNAKE_VISUAL_BODY 个连续轨迹点（进度−k），与蛇头同帧同步。
-
-    互不相同点数 = min(已吃+1, BODY)（见 game_lite.snake_state）；早期不足
-    的点以起点重复补齐到 BODY 个，使 path 结构恒定可线性插值（补齐重复点
-    不是独立身节）。颁奖阶段各点收束到台顶头身一线（头身同去向）。
-    """
-    pairs = []
-    BODY = G.SNAKE_VISUAL_BODY
-    play_pts = None
-    for pct in _frame_pcts(_corner_times(0.0)):
-        t = pct / PLAY_PCT * G.PLAY_SECONDS
-        progress = G.snake_state(t)[0]
-        pts = []
-        for k in range(BODY - 1, -1, -1):
-            gx, gy, _ = G.track_point(max(progress - k, 0.0))
-            pts.append((GRID_X + gx * CELL, GRID_Y + gy * CELL))
-        pairs.append((pct, "M" + " L".join("%.1f %.1f" % p for p in pts)))
-        play_pts = pts
-    target_x, target_y = WIDTH / 2, GRID_Y + 84 - 46 - 9
-    head_x, head_y = play_pts[-1]
-    for f in _ceremony_fracs():
-        # 身节沿蛇头颁奖路径延迟跟随（尖点恒等于头位）；整体由 PLAY 姿势渐入尾迹
-        w = min(f / 0.5, 1.0)
-        w = w * w * (3 - 2 * w)
-        pts = []
-        for j in range(BODY):
-            lag = (BODY - 1 - j) * 0.045
-            (tx_, ty_), _ang = _snake_ceremony_xy(
-                head_x, head_y, target_x, target_y, max(f - lag, 0.0))
-            if j == BODY - 1:
-                pts.append((tx_, ty_))
-            else:
-                pts.append((play_pts[j][0] + (tx_ - play_pts[j][0]) * w,
-                            play_pts[j][1] + (ty_ - play_pts[j][1]) * w))
-        pairs.append((PLAY_PCT + (100 - PLAY_PCT) * f,
-                      "M" + " L".join("%.1f %.1f" % p for p in pts)))
-    return pairs
-
-
-def bean_podium_slot(entries, i):
-    """这只豆应该站第几号台（1=中间最高）；没进前三就退到场边。"""
-    rank = next((e for e in entries if e["kind"] == "bean" and e["index"] == i), None)
-    place = rank["place"] if rank else 99
-    base_y = GRID_Y + 84
-    heights = {1: 46, 2: 34, 3: 26}
-    slots = {1: WIDTH / 2, 2: WIDTH / 2 - 150, 3: WIDTH / 2 + 150}
-    if place in slots:
-        return slots[place], base_y - heights[place] - BEAN_RY
-    # 没上台的在右侧场边排队
-    return WIDTH - 120 - (place - 4) * 30, base_y - 6
-
-
-def sample_bean(i, entries):
-    pairs = []
-    last_px = last_py = 0.0
-    last_ang = 0.0
-    for pct in _frame_pcts(_bean_event_times(i)):
-        t = pct / PLAY_PCT * G.PLAY_SECONDS
-        x, y, ang, _, _ = G.bean_state(t, i)  # 阵亡后含离轨滑行位姿
-        last_px, last_py = GRID_X + x * CELL, GRID_Y + y * CELL
-        last_ang = ang
-        pairs.append((pct, "translate(%.1fpx,%.1fpx) rotate(%.1fdeg)"
-                      % (last_px, last_py, ang)))
-    if i in G.DEATH_TIMES:
-        # 死豆不上台：颁奖全程保持滑行后的冻结位姿（渲染层已淡出）
-        for f in _ceremony_fracs():
-            pairs.append((PLAY_PCT + (100 - PLAY_PCT) * f,
-                          "translate(%.1fpx,%.1fpx) rotate(%.1fdeg)"
-                          % (last_px, last_py, last_ang)))
-        return pairs
-    tx, ty = bean_podium_slot(entries, i)
-    for f in _ceremony_fracs():
-        (x, y), ang = _bean_ceremony_xy(i, last_px, last_py, tx, ty, f)
-        pairs.append((PLAY_PCT + (100 - PLAY_PCT) * f,
-                      "translate(%.1fpx,%.1fpx) rotate(%.1fdeg)" % (x, y, ang)))
-    return pairs
-
-
-def sample_crown(entries):
-    """皇冠：比赛中跟着当前持有者（存活豆轮转，事件对齐帧）；颁奖时归最高
-    名次的存活豆（蛇是唯一冠军，皇冠规格 = 豆方冠军 place 2），随其三段路径上台。"""
-    per = [[] for _ in BEANS]
-    last_poses = [None] * len(BEANS)
-    for i in range(len(BEANS)):
-        # 每只豆的皇冠帧含其自身事件帧（转角/迎面峰值/死亡），跟随不丢拐角
-        for pct in _frame_pcts(_crown_event_times() + _bean_event_times(i)):
-            t = pct / PLAY_PCT * G.PLAY_SECONDS
-            # 边界事件帧经百分比往返后浮点可落回上一持有者，+1e-4s 扰动对齐真时刻
-            holder = G.crown_holder(min(t + 1e-4, G.PLAY_SECONDS))
-            x, y, _, _, _ = G.bean_state(t, i)
-            pose = (GRID_X + x * CELL, GRID_Y + y * CELL - BEAN_RY - 4.5)
-            last_poses[i] = pose
-            per[i].append((pct, "translate(%.1fpx,%.1fpx)" % pose
-                           if i == holder else "translate(-40px,-40px)"))
-    champ = next((e for e in entries if e["kind"] == "bean" and e.get("alive")), None)
-    # 颁奖起点帧：冠军在 PLAY_PCT 处的皇冠位姿（与上一持有者阶跃切换的锚点）
-    if champ is not None:
-        ci = champ["index"]
-        per[ci].append((PLAY_PCT, "translate(%.1fpx,%.1fpx)" % last_poses[ci]))
-    for i in range(len(BEANS)):
-        if champ and champ["index"] == i:
-            tx, ty = bean_podium_slot(entries, i)
-            sx, sy = last_poses[i]
-            for f in _ceremony_fracs():
-                (x, y), _ang = _bean_ceremony_xy(i, sx, sy + BEAN_RY + 4.5, tx, ty, f)
-                y -= BEAN_RY + 4.5
-                per[i].append((PLAY_PCT + (100 - PLAY_PCT) * f,
-                               "translate(%.1fpx,%.1fpx)" % (x, y)))
-        else:
-            for f in _ceremony_fracs():
-                per[i].append((PLAY_PCT + (100 - PLAY_PCT) * f,
-                               "translate(-40px,-40px)"))
-    # 连续段线性跟随（与豆身同插值）；仅显隐切换处插入阶跃保持帧（防飞行残影）
-    return [_crown_switch_steps(frames) for frames in per]
-
-
-def _is_hidden(val):
-    return val == "translate(-40px,-40px)"
-
-
-def _crown_switch_steps(pairs):
-    out = []
-    for pct, val in pairs:
-        if out and val == out[-1][1]:
-            continue  # 合并同值帧（Platane/snk 思路）：恒定段只留首帧
-        if out and _is_hidden(out[-1][1]) != _is_hidden(val):
-            if pct - out[-1][0] > 0.02:
-                out.append((pct - 0.02, out[-1][1]))
-            else:  # 同 pct 锚点（PLAY 交界）：前帧回退 0.02% 形成阶跃
-                out[-1] = (pct - 0.02, out[-1][1])
-        out.append((pct, val))
-    return out
-
-
 def _validate_data(data):
-    """数据形状守卫：必填键与 53×7 上限，违规明示抛错而非静默错位。"""
     if not isinstance(data, dict):
-        raise ValueError("data 应为 dict，实际 %s" % type(data).__name__)
+        raise ValueError("data 应为 dict")
     for key in ("calendar", "generated_at", "timezone"):
         if key not in data:
             raise ValueError("data 缺少必填键: %s" % key)
-    weeks = data["calendar"].get("weeks") if isinstance(data["calendar"], dict) else None
-    if not isinstance(weeks, list):
-        raise ValueError("data['calendar']['weeks'] 应为 list")
-    if len(weeks) > COLS:
-        raise ValueError("weeks 共 %d 周，超过网格 %d 列" % (len(weeks), COLS))
-    for idx, week in enumerate(weeks):
-        if not isinstance(week, list) or len(week) > ROWS:
-            raise ValueError("第 %d 周的天数不合法（应为 ≤%d 的 list）" % (idx, ROWS))
-        for day in week:
-            if not isinstance(day, dict):
-                raise ValueError("第 %d 周存在非 dict 的 day: %r" % (idx, day))
-            count = day.get("count")
-            if count is not None:
-                try:
-                    int(count)
-                except (TypeError, ValueError):
-                    raise ValueError("第 %d 周 day.count 不可转 int: %r" % (idx, count))
+    weeks = data["calendar"].get("weeks")
+    if not isinstance(weeks, list) or len(weeks) > COLS:
+        raise ValueError("calendar.weeks 不合法")
     return weeks
 
 
-# ---- 渲染 -------------------------------------------------------
+def _sample_indices(n, max_keys=140):
+    if n <= max_keys:
+        return list(range(n))
+    out = [round(i * (n - 1) / float(max_keys - 1)) for i in range(max_keys)]
+    return sorted(set(out))
+
+
 def render(data, theme_name="light", seed=20261202):
     if theme_name not in theme_mod.THEMES or theme_name not in LEVELS:
-        raise ValueError("未知主题 %r（可选: %s）" % (theme_name, ", ".join(sorted(LEVELS))))
+        raise ValueError("未知主题: %r" % theme_name)
     t = theme_mod.THEMES[theme_name]
     levels = LEVELS[theme_name]
     esc = theme_mod.esc
-    snake_color = data.get("snake_color") if isinstance(data, dict) else None
-    snake_color = snake_color or "#ec4899"
+
+    snake_color = (data.get("snake_color") if isinstance(data, dict) else None) or "#f97316"
     if not isinstance(snake_color, str) or not _COLOR_RE.match(snake_color):
-        raise ValueError("snake_color 不合法（须 #rrggbb）: %r" % (snake_color,))
+        raise ValueError("snake_color 不合法: %r" % snake_color)
+
     weeks = _validate_data(data)
-    entries = G.ranking(seed)
-    eaten = G.eaten_cells()
-    play_pct = 100.0 * G.PLAY_SECONDS / G.TOTAL_SECONDS
+    grid = S.extract_grid(data)
+    snk = S.solve_snk(grid)
+    weights = _load_weights()
+    arena = A.simulate_arena(seed=seed, weights=weights)
+
+    n_snk = len(snk["path"])
+    t_snake = max(10.0, min(22.0, n_snk * 0.075))
+    t_arena = max(10.0, arena["duration"])
+    play_sec = max(t_snake, t_arena)
+    ceremony_sec = 4.2
+    total_sec = play_sec + ceremony_sec
+    play_pct = 100.0 * play_sec / total_sec
 
     css = [
         "text{font-family:%s}" % theme_mod.FONT,
@@ -424,190 +256,235 @@ def render(data, theme_name="light", seed=20261202):
         ".sub{font-size:8.6px;fill:%s;letter-spacing:1.7px}" % t["faint"],
         ".meta{font-size:11px;fill:%s}" % t["muted"],
         ".legend{font-size:11px;fill:%s}" % t["muted"],
-        ".head,.bean,.crown{transform-box:view-box;transform-origin:0 0}",
-        "@keyframes hop{0%,100%{transform:translateY(0)}40%{transform:translateY(-1.6px)}}",
-        ".hop{animation:hop 1.1s ease-in-out infinite}",
-        "@keyframes grid-out{0%%,%.3f%%{opacity:1}%.3f%%,100%%{opacity:0}}"
-        % (play_pct, play_pct + 1.2),
-        ".grid{animation:grid-out %.2fs linear infinite}" % G.TOTAL_SECONDS,
+        ".head,.bean{transform-box:view-box;transform-origin:0 0}",
+        "@keyframes hop{0%,100%{transform:translateY(0)}40%{transform:translateY(-1.5px)}}",
+        ".hop{animation:hop 1.0s ease-in-out infinite}",
+        "@keyframes grid-out{0%%,%.2f%%{opacity:1}%.2f%%,100%%{opacity:0}}"
+        % (play_pct, min(play_pct + 1.2, 99.5)),
+        ".grid{animation:grid-out %.2fs linear infinite}" % total_sec,
     ]
 
-    # 网格：被吃格子淡出
+    # 1) 贡献格子
     cells = []
-    eat_css = []
     for col, week in enumerate(weeks):
-        for row, day in enumerate(week):
-            count = int(day.get("count") or 0)
-            x = GRID_X + col * CELL
-            y = GRID_Y + row * CELL
-            cell = (col, row)
-            if count > 0 and cell in eaten:
-                pct = 100.0 * min(eaten[cell], G.PLAY_SECONDS) / G.TOTAL_SECONDS
-                name = "e%d_%d" % (col, row)
-                eat_css.append(
-                    "@keyframes %s{0%%,%.3f%%{opacity:1}%.3f%%,100%%{opacity:0.06}}"
-                    % (name, max(pct - 0.2, 0), pct + 0.3))
-                cells.append('<rect class="c" style="animation-name:%s" x="%d" y="%d"'
-                             ' width="10" height="10" rx="2.4" fill="%s"/>'
-                             % (name, x, y, levels[lvl(count)]))
+        for row, day in enumerate(week or []):
+            count = int((day or {}).get("count") or 0)
+            x = GRID_X + col * CELL + 5
+            y = GRID_Y + row * CELL + 5
+            step = snk["eaten_at"].get((col, row))
+            if count > 0 and step is not None:
+                eat_t = (step / max(1, n_snk - 1)) * t_snake
+                pct = 100.0 * eat_t / total_sec
+                kname = "e%d_%d" % (col, row)
+                css.append(
+                    "@keyframes %s{0%%,%.2f%%{opacity:1}%.2f%%,100%%{opacity:0.06}}"
+                    % (kname, max(pct - 0.15, 0.0), min(pct + 0.25, play_pct))
+                )
+                cells.append(
+                    '<rect style="animation:%.2fs linear infinite %s" x="%d" y="%d"'
+                    ' width="10" height="10" rx="2.4" fill="%s"/>'
+                    % (total_sec, kname, x - 5, y - 5, levels[S.lvl(count)])
+                )
             else:
-                cells.append('<rect x="%d" y="%d" width="10" height="10" rx="2.4"'
-                             ' fill="%s"/>' % (x, y, levels[lvl(count)]))
-    css.extend(eat_css)
+                cells.append(
+                    '<rect x="%d" y="%d" width="10" height="10" rx="2.4" fill="%s"/>'
+                    % (x - 5, y - 5, levels[S.lvl(count)])
+                )
 
-    body = ['<g class="grid">%s</g>' % "".join(cells)]
+    body_svg = ['<g class="grid">%s</g>' % "".join(cells)]
 
-    # 蛇身
-    body_pairs = sample_snake_body()
-    d_steps = "".join("%.3f%%{d:'%s'}" % (pct, d) for pct, d in body_pairs)
-    css.append("@keyframes bodyrun{%s}" % d_steps)
-    css.append(".snake-body{fill:none;stroke:%s;stroke-width:9;stroke-linecap:round;"
-               "stroke-linejoin:round;animation:bodyrun %.2fs linear infinite}"
-               % (snake_color, G.TOTAL_SECONDS))
-    body.append('<path class="snake-body" d="%s"/>' % body_pairs[0][1])
+    # 2) 贪吃蛇关键帧 + 中点帧压缩
+    fixed_len = snk["max_len"]
+    snk_indices = _sample_indices(n_snk, max_keys=145)
+    raw_body_kfs = []
+    raw_head_kfs = []
+    snk_end_pct = 100.0 * t_snake / total_sec
 
-    # 蛇头
-    css.append(kf("headrun", sample_snake_head()))
-    css.append(".head{animation:headrun %.2fs linear infinite}" % G.TOTAL_SECONDS)
-    body.append('<g class="head">%s</g>' % snake_art(t, snake_color))
+    def _pad_body(b_list):
+        pts = list(reversed(b_list))
+        while len(pts) < fixed_len:
+            pts.insert(0, pts[0])
+        return [(GRID_X + c * CELL + 5, GRID_Y + r * CELL + 5) for c, r in pts]
 
-    # 糖豆
+    last_pts, last_head, last_ang = None, None, 0.0
+    for idx in snk_indices:
+        pct = snk_end_pct * idx / max(1, n_snk - 1)
+        pts = _pad_body(snk["bodies"][idx])
+        hx, hy = pts[-1]
+        if idx > 0:
+            pc, pr = snk["path"][idx - 1]
+            cc, cr = snk["path"][idx]
+            last_ang = math.degrees(math.atan2(cr - pr, cc - pc))
+        raw_body_kfs.append((pct, pts))
+        raw_head_kfs.append((pct, hx, hy, last_ang))
+        last_pts, last_head = pts, (hx, hy)
+
+    if snk_end_pct < play_pct - 0.1:
+        raw_body_kfs.append((play_pct, last_pts))
+        raw_head_kfs.append((play_pct, last_head[0], last_head[1], last_ang))
+
+    podium_y = GRID_Y + 88
+    pod1_x, pod1_y = WIDTH / 2.0, podium_y - 46 - 9
+    for frac in (0.35, 0.7, 1.0):
+        pct = play_pct + (100.0 - play_pct) * frac
+        nx = last_head[0] + (pod1_x - last_head[0]) * frac
+        ny = last_head[1] + (pod1_y - last_head[1]) * frac
+        ang = 0.0 if frac > 0.7 else math.degrees(math.atan2(pod1_y - last_head[1], pod1_x - last_head[0]))
+        raw_head_kfs.append((pct, nx, ny, ang))
+        p_pts = [
+            (p[0] + (pod1_x - last_head[0]) * frac, p[1] + (pod1_y - last_head[1]) * frac)
+            for p in last_pts[:-1]
+        ] + [(nx, ny)]
+        raw_body_kfs.append((pct, p_pts))
+
+    body_kfs = _prune_path_kfs(raw_body_kfs, protected_pcts=(snk_end_pct, play_pct))
+    head_kfs = _prune_transform_kfs(raw_head_kfs, protected_pcts=(snk_end_pct, play_pct))
+
+    body_str = "".join("%.2f%%{d:'M%s'}" % (p, " L".join("%.1f %.1f" % pt for pt in pts)) for p, pts in body_kfs)
+    css.append("@keyframes bodyrun{%s}" % body_str)
+    css.append(
+        ".snake-body{fill:none;stroke:%s;stroke-width:9.4;stroke-linecap:round;"
+        "stroke-linejoin:round;animation:bodyrun %.2fs linear infinite}" % (snake_color, total_sec)
+    )
+    css.append(
+        ".snake-inner{fill:none;stroke:#ffffff;stroke-opacity:0.28;stroke-width:3.4;"
+        "stroke-linecap:round;stroke-linejoin:round;animation:bodyrun %.2fs linear infinite}" % total_sec
+    )
+    init_d = "M" + " L".join("%.1f %.1f" % pt for pt in body_kfs[0][1])
+    body_svg.append('<path class="snake-body" d="%s"/>' % init_d)
+    body_svg.append('<path class="snake-inner" d="%s"/>' % init_d)
+
+    css.append(kf_transforms("headrun", head_kfs))
+    css.append(".head{animation:headrun %.2fs linear infinite}" % total_sec)
+    body_svg.append('<g class="head">%s</g>' % snake_art(t, snake_color))
+
+    # 3) 场内道具
+    for it in arena["items"]:
+        sp = 100.0 * it["spawn_t"] / total_sec
+        ep = 100.0 * min(it.get("picked_t", it["despawn_t"]), play_sec) / total_sec
+        if ep <= sp + 0.2:
+            continue
+        iname = "it%d" % it["id"]
+        css.append(
+            "@keyframes %s{0%%,%.2f%%{opacity:0}%.2f%%,%.2f%%{opacity:1}%.2f%%,100%%{opacity:0}}"
+            % (iname, max(0.0, sp - 0.1), sp + 0.1, max(sp + 0.1, ep - 0.1), min(ep + 0.1, 100.0))
+        )
+        ix = GRID_X + it["x"] * CELL + 5
+        iy = GRID_Y + it["y"] * CELL + 5
+        body_svg.append(
+            '<g style="opacity:0;animation:%.2fs linear infinite %s" transform="translate(%.1f,%.1f)">%s</g>'
+            % (total_sec, iname, ix, iy, item_art(it["kind"]))
+        )
+
+    # 4) 糖豆 2D 鬼抓人动画（中点帧压缩）
+    bean_frames = arena["frames"]
+    b_indices = _sample_indices(len(bean_frames), max_keys=130)
+
+    def _rank_key(b):
+        if arena["winner"] == "hunter":
+            return (0 if b["is_hunter"] else 1, -b["captures"], -b["survive_t"], b["i"])
+        return (0 if (not b["is_hunter"] and b["alive"]) else 1, -b["survive_t"], -b["items_picked"], b["i"])
+
+    ranked_beans = sorted(arena["beans"], key=_rank_key)
+    podium_slots = {
+        ranked_beans[0]["i"]: (WIDTH / 2.0 - 150.0, podium_y - 34 - BEAN_RY),
+        ranked_beans[1]["i"]: (WIDTH / 2.0 + 150.0, podium_y - 26 - BEAN_RY),
+    }
+
     for i, spec in enumerate(BEANS):
-        css.append(kf("bean%d" % i, sample_bean(i, entries)))
-        css.append(".bean%d{animation:bean%d %.2fs linear infinite}"
-                   % (i, i, G.TOTAL_SECONDS))
-        alive_art = bean_art(spec["color"], t["bg"])
-        death = G.DEATH_TIMES.get(i)
-        if death is None:
-            body.append('<g class="bean bean%d"><g class="hop">%s</g></g>'
-                        % (i, alive_art))
+        b_meta = arena["beans"][i]
+        raw_b = []
+        last_bx, last_by, last_bang = 0.0, 0.0, 0.0
+        for idx in b_indices:
+            fr = bean_frames[idx]
+            pct = 100.0 * min(fr["t"], play_sec) / total_sec
+            bs = fr["beans"][i]
+            bx = GRID_X + bs["x"] * CELL + 5
+            by = GRID_Y + bs["y"] * CELL + 5
+            last_bx, last_by, last_bang = bx, by, bs["angle"]
+            raw_b.append((pct, bx, by, last_bang))
+
+        if t_arena < play_sec - 0.1:
+            raw_b.append((play_pct, last_bx, last_by, last_bang))
+
+        if i in podium_slots and b_meta["alive"]:
+            tx, ty = podium_slots[i]
+            for frac in (0.4, 0.8, 1.0):
+                pct = play_pct + (100.0 - play_pct) * frac
+                raw_b.append((pct, last_bx + (tx - last_bx) * frac, last_by + (ty - last_by) * frac, 0.0))
         else:
-            # 活态/死态双层同位姿同变换，靠不透明度在死亡时刻切换（死态不 hop）
-            death_pct = 100.0 * death / G.TOTAL_SECONDS
-            css.append("@keyframes beanop%d{0%%,%.3f%%{opacity:1}%.3f%%,100%%{opacity:0}}"
-                       % (i, max(death_pct - 0.03, 0.0), death_pct))
-            fade_pct = 100.0 * (death + G.DEATH_FADE_SECONDS) / G.TOTAL_SECONDS
-            css.append("@keyframes deadop%d{0%%,%.3f%%{opacity:0}%.3f%%{opacity:1}%.3f%%,100%%{opacity:0}}"
-                       % (i, max(death_pct - 0.03, 0.0), death_pct, fade_pct))
-            css.append(".beanop%d{animation:beanop%d %.2fs linear infinite}"
-                       % (i, i, G.TOTAL_SECONDS))
-            css.append(".deadop%d{animation:deadop%d %.2fs linear infinite}"
-                       % (i, i, G.TOTAL_SECONDS))
-            body.append('<g class="bean bean%d"><g class="beanop%d"><g class="hop">%s</g></g></g>'
-                        % (i, i, alive_art))
-            body.append('<g class="bean bean%d"><g class="deadop%d">%s</g></g>'
-                        % (i, i, bean_art(spec["color"], t["bg"], dead=True)))
+            raw_b.append((100.0, last_bx, last_by, last_bang))
 
-    # 皇冠：显隐必须在同一时刻瞬间切换，否则 CSS 会把"隐藏位置"当前一帧插值，
-    # 拖出一道划过画面的残影。
-    for i, frames in enumerate(sample_crown(entries)):
-        css.append(kf("crown%d" % i, frames))
-        css.append(".crown%d{animation:crown%d %.2fs linear infinite}"
-                   % (i, i, G.TOTAL_SECONDS))
-        body.append('<g class="crown crown%d"><g class="hop">%s</g></g>' % (i, crown_art()))
+        pruned_b = _prune_transform_kfs(raw_b, protected_pcts=(play_pct,))
+        css.append(kf_transforms("bean%d" % i, pruned_b))
+        css.append(".bean%d{animation:bean%d %.2fs linear infinite}" % (i, i, total_sec))
+        art_alive = bean_art(spec["color"], t["bg"], is_hunter=b_meta["is_hunter"])
 
-    # 颁奖台
-    podium, pod_css = _podium(entries, t, play_pct)
-    css.extend(pod_css)
-    body.append(podium)
+        if b_meta["death_t"] is None:
+            body_svg.append('<g class="bean bean%d"><g class="hop">%s</g></g>' % (i, art_alive))
+        else:
+            dp = 100.0 * b_meta["death_t"] / total_sec
+            fp = min(play_pct, 100.0 * (b_meta["death_t"] + 0.9) / total_sec)
+            css.append("@keyframes beanop%d{0%%,%.2f%%{opacity:1}%.2f%%,100%%{opacity:0}}" % (i, max(0.0, dp - 0.05), dp))
+            css.append("@keyframes deadop%d{0%%,%.2f%%{opacity:0}%.2f%%{opacity:1}%.2f%%,100%%{opacity:0}}" % (i, max(0.0, dp - 0.05), dp, fp))
+            body_svg.append(
+                '<g class="bean bean%d"><g style="animation:beanop%d %.2fs linear infinite"><g class="hop">%s</g></g></g>'
+                % (i, i, total_sec, art_alive)
+            )
+            body_svg.append(
+                '<g class="bean bean%d"><g style="opacity:0;animation:deadop%d %.2fs linear infinite">%s</g></g>'
+                % (i, i, total_sec, bean_art(spec["color"], t["bg"], dead=True))
+            )
 
-    # 图例
-    legend = _legend(t)
+    # 5) 颁奖台
+    fade_start = max(0.0, play_pct - 100.0 * 0.4 / total_sec)
+    css.append("@keyframes podium-in{0%%,%.2f%%{opacity:0}%.2f%%,100%%{opacity:1}}" % (fade_start, play_pct))
+    css.append(".podium{opacity:0;animation:podium-in %.2fs linear infinite}" % total_sec)
 
-    return _doc(t, css, body, legend, data, levels, esc, snake_color)
-
-
-def _podium(entries, t, play_pct):
-    esc = theme_mod.esc
-    # 颁奖台在 PLAY 结束前 0.5s 已淡入就位，角色起步时台面可见、时序对齐
-    fade_start = play_pct - 100.0 * 0.5 / G.TOTAL_SECONDS
-    css = [
-        "@keyframes podium-in{0%%,%.3f%%{opacity:0}%.3f%%,100%%{opacity:1}}"
-        % (max(fade_start, 0.0), play_pct),
-        ".podium{opacity:0;animation:podium-in %.2fs linear infinite}" % G.TOTAL_SECONDS,
+    podium_items = [
+        (1, WIDTH / 2.0, 46, "贪吃蛇 · 冠军" if snk["cleared"] else "贪吃蛇", ("#ffd54a", "#c8a01e")),
+        (2, WIDTH / 2.0 - 150.0, 34, "%s · MVP" % BEANS[ranked_beans[0]["i"]]["name"], ("#dfe5ec", "#9aa4b0")),
+        (3, WIDTH / 2.0 + 150.0, 26, BEANS[ranked_beans[1]["i"]]["name"], ("#e0955c", "#a56134")),
     ]
-    parts = ['<g class="podium">']
-    base = GRID_Y + 84
-    heights = {1: 46, 2: 34, 3: 26}
-    slots = {1: WIDTH / 2, 2: WIDTH / 2 - 150, 3: WIDTH / 2 + 150}
-    medals = [("#ffd54a", "#c8a01e"), ("#dfe5ec", "#9aa4b0"), ("#e0955c", "#a56134")]
-    for e in entries[:3]:
-        place = e["place"]
-        x = slots[place]
-        h = heights[place]
-        parts.append('<rect x="%.1f" y="%.1f" width="120" height="%d" rx="8"'
-                     ' fill="%s" stroke="%s"/>'
-                     % (x - 60, base - h, h, t["panel"], t["border"]))
-        parts.append('<text x="%.1f" y="%.1f" text-anchor="middle" class="legend">%d</text>'
-                     % (x, base - h + 16, place))
-        # 角色本身由动画关键帧"走上台"（见 sample_bean / sample_snake_head），
-        # 这里只画台子、名次、奖牌和名字，否则同一个角色会被重复画一遍。
-        m = medals[place - 1]
-        parts.append('<g transform="translate(%.1f,%.1f)">%s</g>'
-                     % (x + 38, base - h - 14, medal(*m)))
-        parts.append('<text x="%.1f" y="%.1f" class="legend" text-anchor="middle">%s</text>'
-                     % (x, base + 18, esc(e["name"])))
-    parts.append('</g>')
-    return "".join(parts), css
+    pod_parts = ['<g class="podium">']
+    for place, x, h, label, (mf, mr) in podium_items:
+        pod_parts.append('<rect x="%.1f" y="%.1f" width="134" height="%d" rx="8" fill="%s" stroke="%s"/>'
+                         % (x - 67, podium_y - h, h, t["panel"], t["border"]))
+        pod_parts.append('<text x="%.1f" y="%.1f" text-anchor="middle" class="legend">%d</text>'
+                         % (x, podium_y - h + 16, place))
+        pod_parts.append('<g transform="translate(%.1f,%.1f)">%s</g>' % (x + 42, podium_y - h - 14, medal(mf, mr)))
+        pod_parts.append('<text x="%.1f" y="%.1f" class="legend" text-anchor="middle">%s</text>' % (x, podium_y + 18, esc(label)))
+    pod_parts.append("</g>")
+    body_svg.append("".join(pod_parts))
 
+    # 6) 图例
+    win_txt = "鬼抓完胜" if arena["winner"] == "hunter" else "鬼力竭·逃生胜"
+    leg = []
+    lx = PAD_X + 2
+    for i, spec in enumerate(BEANS):
+        tag = "(鬼)" if i == arena["hunter_idx"] else ""
+        leg.append('<circle cx="%d" cy="212" r="3.6" fill="%s"/>' % (lx, spec["color"]))
+        leg.append('<text x="%d" y="216" class="legend">%s%s</text>' % (lx + 9, esc(spec["name"]), tag))
+        lx += 9 + 12.4 * (len(spec["name"]) + len(tag)) + 14
+    leg.append('<text x="%d" y="216" class="meta" text-anchor="end">蛇吃格 %d/%d · 豆战局：%s</text>'
+               % (WIDTH - PAD_X, len(snk["eaten_at"]), snk["total_targets"], win_txt))
 
-def _legend(t):
-    esc = theme_mod.esc
-    parts = []
-    x = PAD_X + 2
-    for spec in BEANS:
-        parts.append('<circle cx="%d" cy="204" r="3.6" fill="%s"/>' % (x, spec["color"]))
-        parts.append('<text x="%d" y="208" class="legend">%s</text>'
-                     % (x + 9, esc(spec["name"])))
-        x += 9 + 12.4 * len(spec["name"]) + 18
-    return "".join(parts)
-
-
-def _doc(t, css, body, legend, data, levels, esc, snake_color):
     return "\n".join([
         '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d"'
         ' viewBox="0 0 %d %d" role="img" lang="zh-CN"'
-        ' aria-label="贡献热力图：贪吃蛇吃格子，四只糖豆鬼抓人，结束后颁奖">'
+        ' aria-label="贡献热力图：最优贪吃蛇清格，独立四只糖豆鬼抓人">'
         '<title>贡献热力图动画</title>' % (WIDTH, HEIGHT, WIDTH, HEIGHT),
-        "<defs><style>", "\n".join(css), "</style>",
-        "</defs>",
+        "<defs><style>", "\n".join(css), "</style></defs>",
         '<rect x="0.5" y="0.5" width="%d" height="%d" rx="16" fill="%s" stroke="%s"/>'
         % (WIDTH - 1, HEIGHT - 1, t["bg"], t["border"]),
-        '<rect x="%d" y="25" width="3.5" height="17" rx="1.75" fill="%s"/>'
-        % (PAD_X, snake_color),
+        '<rect x="%d" y="25" width="3.5" height="17" rx="1.75" fill="%s"/>' % (PAD_X, snake_color),
         '<text x="%d" y="39" class="title">贡献热力图</text>' % (PAD_X + 12),
-        '<text x="%d" y="38.5" class="sub">CONTRIBUTIONS</text>' % (PAD_X + 101),
+        '<text x="%d" y="38.5" class="sub">CONTRIBUTIONS · SNK &amp; AI ARENA</text>' % (PAD_X + 101),
         '<text x="%d" y="38.5" class="meta" text-anchor="end">更新于 %s · %s</text>'
         % (WIDTH - PAD_X, esc(data["generated_at"]), esc(data["timezone"])),
-        '<line x1="%d" y1="52" x2="%d" y2="52" stroke="%s"/>'
-        % (PAD_X, WIDTH - PAD_X, t["divider"]),
-        "".join(body),
-        '<line x1="%d" y1="188" x2="%d" y2="188" stroke="%s"/>'
-        % (PAD_X, WIDTH - PAD_X, t["divider"]),
-        legend,
+        '<line x1="%d" y1="52" x2="%d" y2="52" stroke="%s"/>' % (PAD_X, WIDTH - PAD_X, t["divider"]),
+        "".join(body_svg),
+        '<line x1="%d" y1="194" x2="%d" y2="194" stroke="%s"/>' % (PAD_X, WIDTH - PAD_X, t["divider"]),
+        "".join(leg),
         "</svg>",
     ]) + "\n"
-
-
-if __name__ == "__main__":
-    import argparse
-    import json
-    import os
-
-    p = argparse.ArgumentParser()
-    p.add_argument("--data", default="build/data.json")
-    p.add_argument("--out", default="build")
-    p.add_argument("--color", default=None)
-    p.add_argument("--seed", type=int, default=20261202)
-    args = p.parse_args()
-
-    data = json.load(open(args.data, encoding="utf-8"))
-    if args.color:
-        data["snake_color"] = args.color
-    os.makedirs(args.out, exist_ok=True)
-    for name in ("light", "dark"):
-        svg = render(data, name, seed=args.seed)
-        suffix = "" if name == "light" else "-dark"
-        path = os.path.join(args.out, "scene" + suffix + ".svg")
-        open(path, "w", encoding="utf-8", newline="\n").write(svg)
-        print("wrote %s (%d bytes)" % (path, len(svg)))

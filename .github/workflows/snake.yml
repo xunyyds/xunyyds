@@ -1,6 +1,7 @@
 name: 统计与动画更新
 
-# 每小时更新一次：图片发布到 snake 分支，统计文档回写到 main。
+# 每小时更新一次：图片发布到 snake 分支，统计文档以"覆盖上一次提交"的方式回写 main
+# （amend + force-with-lease，main 顶部始终只有一个统计提交，历史不随整点增长）。
 #
 # 关于「整点」：GitHub 的 schedule 只是把任务排进队列，整点是最拥堵的时段，
 # 实际启动常延迟几分钟；运气不好时某个整点的 tick 会直接被丢掉且不补跑。
@@ -76,26 +77,33 @@ jobs:
           force_orphan: true
           commit_message: 'chore: 更新主页 SVG'
 
-      - name: 提交 stats.md 回 main
-        # 只有 main 的产物才回写，避免从别的分支手动触发时把分支内容推到 main。
+      - name: 覆盖式提交 stats.md 回 main
+        # 每小时更新不新增提交：amend 上一次"整点更新统计"提交后 force-with-lease 推送，
+        # main 顶部始终只有一个统计提交。force-with-lease 在有人并发推送时让路（本次失败可见，
+        # 下个整点重跑自愈），绝不覆盖别人刚推的内容。
         if: ${{ github.ref == 'refs/heads/main' }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # git diff --quiet 返回 0 说明和上次提交完全一致；stats.md 还没被跟踪（首次生成）时也算有变化。
-          if git diff --quiet -- stats.md && git ls-files --error-unmatch -- stats.md >/dev/null 2>&1; then
+          git add -- stats.md
+
+          # 内容没变就跳过（和上次提交完全一致时不 amend、不推送）
+          if git diff --cached --quiet -- stats.md; then
             echo "stats.md 没有变化，跳过提交"
             exit 0
           fi
 
-          git add -- stats.md
-          git commit -m "chore: 整点更新统计"
+          # 只覆盖"整点更新统计"这一个提交本身：顶部已是它就 amend 覆盖；
+          # 顶部是别的提交（如手动推送的修复）时正常新建统计提交，绝不 amend 其他提交。
+          if git log -1 --format=%s | grep -q '^chore: 整点更新统计$'; then
+            git commit --amend --no-edit
+          else
+            git commit -m "chore: 整点更新统计"
+          fi
 
-          # 排队期间可能有人推了 main，先 rebase 再推，避免 non-fast-forward。
-          git pull --rebase origin main
-          git push origin HEAD:main
+          git push --force-with-lease origin HEAD:main
 
       - name: 失败时在日志里点出来
         if: failure()

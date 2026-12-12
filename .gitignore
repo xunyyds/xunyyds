@@ -5,4 +5,7 @@ build/
 __pycache__/
 *.pyc
 
+# 本地 AgentTeams 状态（不入库）
+.agent-teams/
+
 # 注意：stats.md 不要忽略——它是统计页，由 Actions 提交回 main，README 的「更多 →」指向它

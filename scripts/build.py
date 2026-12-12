@@ -3,7 +3,7 @@
 
     python scripts/build.py                # 联网采集 + 渲染
     python scripts/build.py --offline      # 用已有 build/data.json 渲染（本地预览）
-    python scripts/build.py --at 0.3       # 额外输出定帧版场景，便于检查
+    python tools/rasterize.py build/scene.svg build/qa/scene.png --at 12.5  # 定帧抽查
 
 产物：
     build/scene.svg  build/scene-dark.svg        贡献格子动画
@@ -24,8 +24,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
-# 每次构建随机挑一个主色。刻意避开绿色系：贡献格子本身就是一片绿，
-# 蛇再用绿色就跟背景糊在一起了。
+# 主色调色板。刻意避开绿色系：贡献格子本身就是一片绿，
+# 蛇再用绿色就跟背景糊在一起了。默认按种子确定性挑选（见 pick_snake_color），
+# 同一输入重复构建产物字节可复现；显式 --color / 环境变量优先。
 PALETTE = [
     "#ef4444",
     "#f97316",
@@ -43,14 +44,21 @@ def log(message):
     print("[build] " + message, file=sys.stderr)
 
 
-def pick_snake_color(explicit=None):
-    """选一个主色：命令行 > 环境变量 SNAKE_COLOR > 随机。"""
+def validate_snake_color(value, source):
+    """主色统一校验（#rrggbb）：任何来源不合法即拒绝，禁止注入 CSS/属性。"""
+    if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+        raise ValueError("snake_color 不合法（来源=%s，须 #rrggbb）: %r" % (source, value))
+    return value
+
+
+def pick_snake_color(explicit=None, seed=20261202):
+    """选一个主色：命令行 > 环境变量 SNAKE_COLOR > 种子确定性挑选（三路皆校验）。"""
     if explicit:
-        return explicit
+        return validate_snake_color(explicit, "--color")
     env = (os.environ.get("SNAKE_COLOR") or "").strip()
-    if env and re.fullmatch(r"#[0-9a-fA-F]{6}", env):
-        return env
-    return random.choice(PALETTE)
+    if env:
+        return validate_snake_color(env, "SNAKE_COLOR")
+    return random.Random(seed).choice(PALETTE)
 
 
 def load_data(path, offline, allow_stale=False):
@@ -93,7 +101,8 @@ def main(argv=None):
     parser.add_argument("--out", default=os.path.join(ROOT, "build"))
     parser.add_argument("--stats-page", default=os.path.join(ROOT, "stats.md"))
     parser.add_argument("--color", default=None, help="指定贪吃蛇主色，例如 #3ddc84")
-    parser.add_argument("--at", type=float, default=None, help="额外输出定帧版场景（0~1）")
+    parser.add_argument("--seed", type=int, default=20261202,
+                        help="确定性种子（主色挑选与场景渲染共用，默认 20261202）")
     parser.add_argument("--no-page", action="store_true", help="不生成 stats.md")
     parser.add_argument(
         "--allow-stale",
@@ -103,7 +112,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     data = load_data(args.data, args.offline, args.allow_stale)
-    data["snake_color"] = pick_snake_color(args.color)
+    if data.get("snake_color") is not None:
+        validate_snake_color(data["snake_color"], "data.json")
+    data["snake_color"] = pick_snake_color(args.color, seed=args.seed)
     log("贪吃蛇主色 " + data["snake_color"])
 
     import card_langs
@@ -111,7 +122,7 @@ def main(argv=None):
     import scene_v3
 
     cards = {
-        "scene": {name: scene_v3.render(data, name) for name in THEME_NAMES},
+        "scene": {name: scene_v3.render(data, name, seed=args.seed) for name in THEME_NAMES},
         "stats": {name: card_stats.render(data, name) for name in THEME_NAMES},
         "langs": {name: card_langs.render(data, name) for name in THEME_NAMES},
     }

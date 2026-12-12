@@ -1,0 +1,39 @@
+name: 部署网页
+
+# 把 web/ 目录推到 gh-pages 分支，GitHub Pages 静态托管。
+# 首次部署后需在仓库 Settings → Pages 里把来源设为「Deploy from a branch / gh-pages / /」。
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'web/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: 发布到 Pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出 main
+        uses: actions/checkout@v5
+
+      - name: 发布 web/ 到 gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./web
+          publish_branch: gh-pages
+          # 只保留最新一版，不攒历史
+          force_orphan: true
+          commit_message: 'chore: 更新网页版'

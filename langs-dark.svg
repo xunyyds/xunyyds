@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="300" viewBox="0 0 880 300" role="img" lang="zh-CN" aria-label="语言分布：Java 占 61.1% 为主，共 15 个仓库"><title>语言分布</title>
+<defs><style>
+text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif}
+.title{font-size:15px;font-weight:650;fill:#e6edf3;letter-spacing:.2px}
+.kicker{font-size:8.6px;fill:#7d8590;letter-spacing:1.7px}
+.meta{font-size:11px;fill:#9198a1}
+.lname{font-size:12px;font-weight:600;fill:#e6edf3}
+.pct{font-size:11.5px;fill:#9198a1;font-variant-numeric:tabular-nums}
+.vol{font-size:10.5px;fill:#7d8590;font-variant-numeric:tabular-nums}
+.note{font-size:10.5px;fill:#7d8590}
+</style></defs>
+<rect x="0.5" y="0.5" width="879" height="299" rx="16" fill="#0d1117" stroke="#30363d"/>
+<rect x="28" y="26" width="3.5" height="17" rx="1.75" fill="#4493f8"/>
+<text x="41" y="40" class="title">语言分布</text>
+<text x="114" y="39" class="kicker">LANGUAGES</text>
+<text x="852" y="39" class="meta" text-anchor="end">15 个仓库 · 共 12.5 MB</text>
+<line x1="28" y1="56" x2="852" y2="56" stroke="#242a31"/>
+<circle cx="112.0" cy="175.0" r="72.0" fill="#0d1117"/>
+<path d="M 112.00 175.00 L 112.00 104.00 A 71.00 71.00 0 1 1 66.49 229.50 Z" fill="#b07219" stroke="#0d1117" stroke-width="2.0" stroke-linejoin="round"/>
+<path d="M 112.00 175.00 L 66.49 229.50 A 71.00 71.00 0 0 1 57.50 129.50 Z" fill="#a97bff" stroke="#0d1117" stroke-width="2.0" stroke-linejoin="round"/>
+<path d="M 112.00 175.00 L 57.50 129.50 A 71.00 71.00 0 0 1 75.06 114.37 Z" fill="#f1e05a" stroke="#0d1117" stroke-width="2.0" stroke-linejoin="round"/>
+<path d="M 112.00 175.00 L 75.06 114.37 A 71.00 71.00 0 0 1 91.72 106.96 Z" fill="#e34c26" stroke="#0d1117" stroke-width="2.0" stroke-linejoin="round"/>
+<path d="M 112.00 175.00 L 91.72 106.96 A 71.00 71.00 0 0 1 107.19 104.16 Z" fill="#3572a5" stroke="#0d1117" stroke-width="2.0" stroke-linejoin="round"/>
+<path d="M 112.00 175.00 L 107.19 104.16 A 71.00 71.00 0 0 1 111.33 104.00 Z" fill="#f34b7d" stroke="#0d1117" stroke-width="2.0" stroke-linejoin="round"/>
+<path d="M 112.00 175.00 L 111.33 104.00 A 71.00 71.00 0 0 1 112.00 104.00 Z" fill="#7d8590" stroke="#0d1117" stroke-width="2.0" stroke-linejoin="round"/>
+<text x="112.0" y="269" class="note" text-anchor="middle">Java 61.1%</text>
+<rect x="230.00" y="92.0" width="372.55" height="14.0" rx="7.0" fill="#b07219"/>
+<rect x="604.55" y="92.0" width="152.48" height="14.0" rx="2.5" fill="#a97bff"/>
+<rect x="759.04" y="92.0" width="31.84" height="14.0" rx="2.5" fill="#f1e05a"/>
+<rect x="792.87" y="92.0" width="25.01" height="14.0" rx="2.5" fill="#e34c26"/>
+<rect x="819.88" y="92.0" width="21.53" height="14.0" rx="2.5" fill="#3572a5"/>
+<rect x="843.41" y="92.0" width="5.67" height="14.0" rx="2.5" fill="#f34b7d"/>
+<rect x="851.09" y="92.0" width="0.91" height="14.0" rx="0.5" fill="#7d8590"/>
+<circle cx="234.0" cy="138.0" r="3.8" fill="#b07219"/>
+<text x="243.0" y="142.0" class="lname">Java</text>
+<text x="345.3" y="142.0" class="pct" text-anchor="end">61.1%</text>
+<text x="431.3" y="142.0" class="vol" text-anchor="end">7.7 MB</text>
+<circle cx="441.3" cy="138.0" r="3.8" fill="#a97bff"/>
+<text x="450.3" y="142.0" class="lname">Kotlin</text>
+<text x="552.7" y="142.0" class="pct" text-anchor="end">25.0%</text>
+<text x="638.7" y="142.0" class="vol" text-anchor="end">3.1 MB</text>
+<circle cx="648.7" cy="138.0" r="3.8" fill="#f1e05a"/>
+<text x="657.7" y="142.0" class="lname">JavaScript</text>
+<text x="760.0" y="142.0" class="pct" text-anchor="end">5.2%</text>
+<text x="846.0" y="142.0" class="vol" text-anchor="end">669.7 KB</text>
+<circle cx="234.0" cy="164.0" r="3.8" fill="#e34c26"/>
+<text x="243.0" y="168.0" class="lname">HTML</text>
+<text x="345.3" y="168.0" class="pct" text-anchor="end">4.1%</text>
+<text x="431.3" y="168.0" class="vol" text-anchor="end">525.8 KB</text>
+<circle cx="441.3" cy="164.0" r="3.8" fill="#3572a5"/>
+<text x="450.3" y="168.0" class="lname">Python</text>
+<text x="552.7" y="168.0" class="pct" text-anchor="end">3.5%</text>
+<text x="638.7" y="168.0" class="vol" text-anchor="end">452.3 KB</text>
+<circle cx="648.7" cy="164.0" r="3.8" fill="#f34b7d"/>
+<text x="657.7" y="168.0" class="lname">C++</text>
+<text x="760.0" y="168.0" class="pct" text-anchor="end">0.93%</text>
+<text x="846.0" y="168.0" class="vol" text-anchor="end">118.9 KB</text>
+<circle cx="234.0" cy="190.0" r="3.8" fill="#89e051"/>
+<text x="243.0" y="194.0" class="lname">Shell</text>
+<text x="345.3" y="194.0" class="pct" text-anchor="end">0.07%</text>
+<text x="431.3" y="194.0" class="vol" text-anchor="end">9.0 KB</text>
+<circle cx="441.3" cy="190.0" r="3.8" fill="#da3434"/>
+<text x="450.3" y="194.0" class="lname">CMake</text>
+<text x="552.7" y="194.0" class="pct" text-anchor="end">0.04%</text>
+<text x="638.7" y="194.0" class="vol" text-anchor="end">5.5 KB</text>
+<circle cx="648.7" cy="190.0" r="3.8" fill="#6d4f99"/>
+<text x="657.7" y="194.0" class="lname">CSS</text>
+<text x="760.0" y="194.0" class="pct" text-anchor="end">0.03%</text>
+<text x="846.0" y="194.0" class="vol" text-anchor="end">4.2 KB</text>
+<circle cx="234.0" cy="216.0" r="3.8" fill="#34b7f1"/>
+<text x="243.0" y="220.0" class="lname">AIDL</text>
+<text x="345.3" y="220.0" class="pct" text-anchor="end">0.01%</text>
+<text x="431.3" y="220.0" class="vol" text-anchor="end">978 B</text>
+<text x="28" y="286" class="note">按各仓库语言字节数统计</text>
+</svg>
